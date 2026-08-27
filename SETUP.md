@@ -117,7 +117,7 @@ The last line is the "Resume with Remote Control" path the dashboard uses; confi
 
 Make sure `DISABLE_TELEMETRY`, `DO_NOT_TRACK`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_GROWTHBOOK` are **not** set in the environment — Remote Control refuses to start with them.
 
-**C4. deploy.sh in each repo** (Phase 3, but cheap to add now), committed at the repo root:
+**C4. deploy.sh in each repo — optional.** Without it the wrapper does a *code-only* deploy: `git fetch --all --prune`, `git checkout <branch>`, `git pull --ff-only`, `pm2 restart <name>`. That is enough for apps that run from source (Python, plain Node). Apps that need `npm ci` / `npm run build` (Next.js, Vite) need a `deploy.sh` committed at the repo root — copy `server/deploy.sh.example`, adjust, `chmod +x`. Example:
 
 ```bash
 #!/bin/bash

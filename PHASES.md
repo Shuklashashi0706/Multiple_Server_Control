@@ -48,7 +48,7 @@ Done when: the home-screen app shows live status of every server over the tailne
 
 ## Phase 2 — Mutations (build)
 
-**Status 2026-08-27: built and deployed; awaiting first passkey registration from the iPhone.** Single audited `POST /api/action` (pm2-restart, git-fetch, rc-start new|latest|<uuid>, rc-stop, rc-link) behind a CSRF header + zod + inventory checks; WebAuthn passkeys (`/settings/passkey`, SimpleWebAuthn v13) minting 60-second single-use step-up tokens bound to one action; `data/audit.jsonl` + `/audit` page; bottom-sheet confirmations and a link sheet on the phone. 28 tests. Note: a running session cannot be matched to a transcript row (link ids differ from transcript ids), so the "highlight the live session" idea was dropped; the project shows *Claude running* instead.
+**Status: DONE 2026-08-28** — passkey enrolled on the iPhone, restart / Face ID / Claude start-link-stop confirmed working by Kushal. Single audited `POST /api/action` (pm2-restart, git-fetch, rc-start new|latest|<uuid>, rc-stop, rc-link) behind a CSRF header + zod + inventory checks; WebAuthn passkeys (`/settings/passkey`, SimpleWebAuthn v13) minting 60-second single-use step-up tokens bound to one action; `data/audit.jsonl` + `/audit` page; bottom-sheet confirmations and a link sheet on the phone. 28 tests. Note: a running session cannot be matched to a transcript row (link ids differ from transcript ids), so the "highlight the live session" idea was dropped; the project shows *Claude running* instead.
 
 Goal: restart a process, fetch, and start / link / stop a Claude Remote Control session from the phone, with Face ID in front of anything that matters.
 
@@ -68,6 +68,8 @@ You: register the passkey on the phone; confirm the `rc-start` → link → Stop
 Done when: from the phone, restart of a production process requires Face ID and appears in the audit log; a new Claude session can be started, opened in the Claude app, and stopped; a past session picked from the list resumes with its history visible in the Claude app; a request without the header, with an unknown project id, or with a session id not in that project's list is rejected with 4xx.
 
 ## Phase 3 — Deploys (build)
+
+**Status 2026-08-28: built.** `POST /api/deploy` (Face ID always; branch must be in the allowlist on both sides) starts a job; `GET /api/deploy/<id>/stream` is SSE with `Last-Event-ID` resume; one job per project; `deploy` / `deploy-result` audit events with exit code and duration. Wrapper: runs the repo's `deploy.sh` if present, else a code-only deploy (fetch → checkout → `pull --ff-only` → pm2 restart) — no install/build, which is deliberate: add `deploy.sh` (template `server/deploy.sh.example`) to any project that needs a build step. Phone UI: branch picker sheet, live log panel with elapsed time / exit code, "Deploying … · view" badge on the card while a job runs.
 
 Goal: pick an allowed branch, watch `deploy.sh` run, know when it finished and whether it succeeded.
 

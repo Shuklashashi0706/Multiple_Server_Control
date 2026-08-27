@@ -13,6 +13,10 @@ function statusClass(status: string): string {
 }
 
 type Act = (a: UIAction) => void;
+export interface DeployHandlers {
+  onDeploy: (server: ServerStatus, p: ProjectStatus) => void;
+  onViewDeploy: (job: { jobId: string; project: string; branch: string }) => void;
+}
 
 function mk(server: ServerStatus, project: string, verb: UIAction['verb'], title: string, arg?: string): UIAction {
   return {
@@ -41,9 +45,10 @@ function ProcessRow({ p, server, project, busy, onAction }: { p: Pm2Process; ser
   );
 }
 
-function ProjectBlock({ p, server, busy, onAction }: { p: ProjectStatus; server: ServerStatus; busy: boolean; onAction: Act }) {
+function ProjectBlock({ p, server, busy, onAction, deploy }: { p: ProjectStatus; server: ServerStatus; busy: boolean; onAction: Act; deploy: DeployHandlers }) {
   const g = p.git;
   const running = p.rc === 'running';
+  const deploying = p.deploying;
   return (
     <section className="project">
       <div className="project-head">
@@ -75,6 +80,13 @@ function ProjectBlock({ p, server, busy, onAction }: { p: ProjectStatus; server:
           </>
         )}
         <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onAction(mk(server, p.name, 'git-fetch', `git fetch · ${p.name}`))}>Fetch</button>
+        {deploying ? (
+          <button type="button" className="btn btn-sm btn-deploying" onClick={() => deploy.onViewDeploy({ jobId: deploying.jobId, project: p.name, branch: deploying.branch })}>
+            <span className="dot warn" aria-hidden="true" /> Deploying {deploying.branch} · view
+          </button>
+        ) : (
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => deploy.onDeploy(server, p)}>Deploy</button>
+        )}
       </div>
 
       {p.commits.length > 0 && (
@@ -132,7 +144,7 @@ function ProjectBlock({ p, server, busy, onAction }: { p: ProjectStatus; server:
   );
 }
 
-export function ServerCard({ server, busy, onAction }: { server: ServerStatus; busy: boolean; onAction: Act }) {
+export function ServerCard({ server, busy, onAction, deploy }: { server: ServerStatus; busy: boolean; onAction: Act; deploy: DeployHandlers }) {
   const projectByPm2 = new Map(server.projects.map((p) => [p.pm2, p.name]));
   return (
     <article className={`card env-${server.env} ${server.reachable ? '' : 'unreachable'}`}>
@@ -157,7 +169,7 @@ export function ServerCard({ server, busy, onAction }: { server: ServerStatus; b
                 ))}
               </ul>
             )}
-          {server.projects.map((p) => <ProjectBlock key={p.name} p={p} server={server} busy={busy} onAction={onAction} />)}
+          {server.projects.map((p) => <ProjectBlock key={p.name} p={p} server={server} busy={busy} onAction={onAction} deploy={deploy} />)}
         </>
       )}
     </article>

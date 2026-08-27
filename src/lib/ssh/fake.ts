@@ -52,14 +52,48 @@ function sessions(project: string): string {
   ]);
 }
 
+async function fakeDeploy(project: string, branch: string, opts: ExecOptions): Promise<ExecResult> {
+  const lines = [
+    `== deploy ${project} @ ${branch}`,
+    '+ git fetch --all --prune',
+    'From github.com:nfthing/' + project,
+    ` * branch            ${branch}     -> FETCH_HEAD`,
+    `+ git checkout ${branch}`,
+    `Already on '${branch}'`,
+    '+ git pull --ff-only',
+    'Updating 9f1c2e7..1a2b3c4',
+    'Fast-forward',
+    ' src/index.ts | 12 ++++++------',
+    '+ npm ci',
+    'added 214 packages in 4s',
+    '+ npm run build',
+    '  ✓ Compiled successfully',
+    `+ pm2 restart ${project}`,
+    `[PM2] Applying action restartProcessId on app [${project}]`,
+  ];
+  let out = '';
+  for (const l of lines) {
+    await sleep(250 + Math.random() * 350);
+    out += l + '\n';
+    opts.onData?.(l + '\n', 'stdout');
+  }
+  if (branch === 'dev') {
+    const err = 'npm ERR! Build failed: TypeError: cannot read properties of undefined\n';
+    opts.onData?.(err, 'stderr');
+    return { stdout: out, stderr: err, code: 1 };
+  }
+  return { stdout: out, stderr: '', code: 0 };
+}
+
 export class FakeTransport implements Transport {
-  async exec(server: Server, command: Command, _opts: ExecOptions = {}): Promise<ExecResult> {
+  async exec(server: Server, command: Command, opts: ExecOptions = {}): Promise<ExecResult> {
     await sleep(120 + Math.random() * 200);
     if (server.id === 'srv-c') {
       throw new TransportError(`connect to ${server.host} failed: ETIMEDOUT`, server.id);
     }
-    const [verb, project = ''] = command.text.split(' ');
+    const [verb, project = '', arg = ''] = command.text.split(' ');
     const ok = (stdout: string): ExecResult => ({ stdout, stderr: '', code: 0 });
+    if (verb === 'deploy') return fakeDeploy(project, arg, opts);
     switch (verb) {
       case 'pm2-list': return ok(pm2List(server));
       case 'git-status': return ok(gitStatus(server, project));

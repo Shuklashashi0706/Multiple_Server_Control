@@ -142,7 +142,18 @@ case "$verb" in
     (( n == 3 )) || deny
     for b in ${BRANCHES[$p]}; do
       if [[ "$b" == "$arg" ]]; then
-        ok; cd "${PROJECT_DIR[$p]}"; exec ./deploy.sh "$arg"
+        ok; d="${PROJECT_DIR[$p]}"; cd "$d"
+        # A repo that ships its own deploy.sh owns its build steps.
+        if [[ -x ./deploy.sh ]]; then exec ./deploy.sh "$arg"; fi
+        # Otherwise: code-only deploy. No install, no build — add a deploy.sh for those.
+        echo "== $p: no deploy.sh in $d — code-only deploy (fetch, checkout, pull --ff-only, pm2 restart)"
+        run() { echo "+ $*"; "$@"; }
+        run git fetch --all --prune
+        run git checkout "$arg"
+        run git pull --ff-only
+        run pm2 restart "${PM2_NAME[$p]}"
+        echo "== done: $(git rev-parse --short HEAD) on $(git branch --show-current)"
+        exit 0
       fi
     done
     deny ;;

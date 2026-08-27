@@ -4,6 +4,7 @@ import { getTransport, TransportError } from './ssh';
 import { parsePm2List, type Pm2Process } from './parse/pm2';
 import { parseGitLog, parsePorcelainV2, type Commit, type GitStatus } from './parse/git';
 import { parseClaudeSessions, type ClaudeSession } from './parse/sessions';
+import { activeDeploys } from './deploys';
 
 export type RcState = 'running' | 'stopped' | 'unknown';
 
@@ -17,6 +18,8 @@ export interface ProjectStatus {
   rc: RcState;
   sessions: ClaudeSession[];
   errors: string[];
+  /** Set while a deploy is running; never cached (attached on every read). */
+  deploying: { jobId: string; branch: string; startedAt: string } | null;
 }
 
 export interface ServerStatus {
@@ -75,6 +78,19 @@ async function projectStatus(server: Server, p: Project): Promise<ProjectStatus>
     rc: pick(rc, 'unknown'),
     sessions: pick(sessions, []),
     errors,
+    deploying: null,
+  };
+}
+
+/** Overlay live deploy state onto a (possibly cached) snapshot. */
+function withDeploys(data: StatusSnapshot): StatusSnapshot {
+  const active = activeDeploys();
+  return {
+    ...data,
+    servers: data.servers.map((s) => ({
+      ...s,
+      projects: s.projects.map((p) => ({ ...p, deploying: active[`${s.id}/${p.name}`] ?? null })),
+    })),
   };
 }
 
@@ -100,8 +116,8 @@ let inflight: Promise<StatusSnapshot> | null = null;
 /** Status of every server, fanned out in parallel, cached briefly, single-flight. */
 export async function getStatus(opts: { maxAgeMs?: number } = {}): Promise<StatusSnapshot> {
   const maxAge = opts.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
-  if (cache && Date.now() - cache.at < maxAge) return cache.data;
-  if (inflight) return inflight;
+  if (cache && Date.now() - cache.at < maxAge) return withDeploys(cache.data);
+  if (inflight) return withDeploys(await inflight);
   inflight = (async () => {
     try {
       const servers = await Promise.all(inventory().map(serverStatus));
@@ -112,5 +128,5 @@ export async function getStatus(opts: { maxAgeMs?: number } = {}): Promise<Statu
       inflight = null;
     }
   })();
-  return inflight;
+  return withDeploys(await inflight);
 }

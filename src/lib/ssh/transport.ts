@@ -10,6 +10,8 @@ export interface ExecResult {
 
 export interface ExecOptions {
   timeoutMs?: number;
+  /** Receive output as it arrives (deploy logs). The full result is still returned at the end. */
+  onData?: (chunk: string, kind: 'stdout' | 'stderr') => void;
 }
 
 /** Something that can run a verb on a server. Real: SshPool. Dev: FakeTransport. */

@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation';
 import type { StatusSnapshot } from '@/lib/status';
 import { ServerCard } from './ServerCard';
 import { relativeTime } from './format';
-import { ConfirmSheet, LinkSheet, Toast, type UIAction } from './Sheets';
-import { PasskeyRequiredError, performAction, stepUp } from './client-api';
+import { ConfirmSheet, DeployPanel, DeploySheet, LinkSheet, Toast, type DeployPick, type UIAction } from './Sheets';
+import { PasskeyRequiredError, performAction, startDeploy, stepUp } from './client-api';
 
 const POLL_MS = 20_000;
 
@@ -21,6 +21,8 @@ export function Dashboard({ userEmail }: { userEmail: string }) {
   const [pending, setPending] = useState<UIAction | null>(null);
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState<{ link: string; project: string } | null>(null);
+  const [pick, setPick] = useState<DeployPick | null>(null);
+  const [panel, setPanel] = useState<{ jobId: string; project: string; branch: string } | null>(null);
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -100,6 +102,27 @@ export function Dashboard({ userEmail }: { userEmail: string }) {
     }
   }, [pending, load, say, router]);
 
+  const deployNow = useCallback(async (branch: string) => {
+    if (!pick) return;
+    const p = pick;
+    setBusy(true);
+    try {
+      const token = await stepUp({ verb: 'deploy', server: p.server, project: p.project, arg: branch });
+      const { jobId } = await startDeploy(p.server, p.project, branch, token);
+      setPick(null);
+      setPanel({ jobId, project: p.project, branch });
+      void load(true);
+    } catch (e) {
+      if (e instanceof PasskeyRequiredError) { setPick(null); router.push('/settings/passkey'); return; }
+      const msg = e instanceof Error ? e.message : String(e);
+      say('err', /abort|cancel|NotAllowed/i.test(msg) ? 'Face ID cancelled.' : msg);
+    } finally {
+      setBusy(false);
+    }
+  }, [pick, load, say, router]);
+
+  const closePanel = useCallback(() => { setPanel(null); void load(true); }, [load]);
+
   const generated = snapshot?.generatedAt;
   const online = snapshot?.servers.filter((s) => s.reachable).length ?? 0;
   const total = snapshot?.servers.length ?? 0;
@@ -133,7 +156,18 @@ export function Dashboard({ userEmail }: { userEmail: string }) {
 
       {snapshot && (
         <div className="cards">
-          {snapshot.servers.map((s) => <ServerCard key={s.id} server={s} busy={busy} onAction={setPending} />)}
+          {snapshot.servers.map((s) => (
+            <ServerCard
+              key={s.id}
+              server={s}
+              busy={busy}
+              onAction={setPending}
+              deploy={{
+                onDeploy: (server, p) => setPick({ server: server.id, project: p.name, env: server.env, branches: p.branches, current: p.git?.branch ?? null }),
+                onViewDeploy: setPanel,
+              }}
+            />
+          ))}
         </div>
       )}
 
@@ -143,6 +177,8 @@ export function Dashboard({ userEmail }: { userEmail: string }) {
 
       {pending && <ConfirmSheet action={pending} busy={busy} onCancel={() => setPending(null)} onConfirm={confirm} />}
       {link && <LinkSheet link={link.link} project={link.project} onClose={() => setLink(null)} />}
+      {pick && <DeploySheet pick={pick} busy={busy} onCancel={() => setPick(null)} onConfirm={deployNow} />}
+      {panel && <DeployPanel jobId={panel.jobId} project={panel.project} branch={panel.branch} onClose={closePanel} />}
       <Toast toast={toast} />
     </main>
   );

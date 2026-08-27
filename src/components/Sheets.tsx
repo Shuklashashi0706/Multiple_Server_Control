@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Env } from '@/lib/policy';
 
 export interface UIAction {
@@ -75,6 +75,99 @@ export function LinkSheet({ link, project, onClose }: { link: string; project: s
         <a className="btn btn-primary" href={link} target="_blank" rel="noopener noreferrer">Open in Claude</a>
       </div>
       <button type="button" className="btn btn-quiet btn-block" onClick={onClose}>Close</button>
+    </Sheet>
+  );
+}
+
+export interface DeployPick {
+  server: string;
+  project: string;
+  env: Env;
+  branches: string[];
+  current: string | null;
+}
+
+export function DeploySheet({ pick, busy, onCancel, onConfirm }: { pick: DeployPick; busy: boolean; onCancel: () => void; onConfirm: (branch: string) => void }) {
+  const [branch, setBranch] = useState(() => (pick.current && pick.branches.includes(pick.current) ? pick.current : pick.branches[0] ?? ''));
+  return (
+    <Sheet onClose={busy ? () => {} : onCancel} label={`Deploy ${pick.project}`}>
+      <h2 className="sheet-title">Deploy {pick.project}</h2>
+      <p className={`sheet-detail ${pick.env === 'production' ? 'prod-text' : 'muted'}`}>on {pick.server} · {pick.env}</p>
+      <div className="branches" role="radiogroup" aria-label="Branch">
+        {pick.branches.map((b) => (
+          <label key={b} className={`branch ${b === branch ? 'branch-on' : ''}`}>
+            <input type="radio" name="branch" value={b} checked={b === branch} onChange={() => setBranch(b)} />
+            <span className="mono">{b}</span>
+            {b === pick.current && <span className="muted small"> · currently checked out</span>}
+          </label>
+        ))}
+      </div>
+      <p className="muted small">Runs the repo's <code>deploy.sh</code> if it has one; otherwise fetch → checkout → pull → pm2 restart, with no install or build.</p>
+      <div className="sheet-actions">
+        <button type="button" className="btn" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button type="button" className={`btn btn-primary ${pick.env === 'production' ? 'btn-prod' : ''}`} onClick={() => onConfirm(branch)} disabled={busy || !branch}>
+          {busy ? 'Starting…' : 'Deploy with Face ID'}
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
+interface DoneInfo { status: 'succeeded' | 'failed'; exitCode: number | null; ms: number; error?: string }
+
+export function DeployPanel({ jobId, project, branch, onClose }: { jobId: string; project: string; branch: string; onClose: () => void }) {
+  const [lines, setLines] = useState<string[]>([]);
+  const [done, setDone] = useState<DoneInfo | null>(null);
+  const [startedAt, setStartedAt] = useState<string | null>(null);
+  const [lost, setLost] = useState(false);
+  const [, setTick] = useState(0);
+  const box = useRef<HTMLPreElement>(null);
+  const stick = useRef(true);
+
+  useEffect(() => {
+    const es = new EventSource(`/api/deploy/${jobId}/stream`);
+    es.addEventListener('meta', (e) => setStartedAt((JSON.parse((e as MessageEvent).data) as { startedAt: string }).startedAt));
+    es.addEventListener('line', (e) => {
+      const { index, text } = JSON.parse((e as MessageEvent).data) as { index: number; text: string };
+      setLines((prev) => { if (index < prev.length && prev[index] !== undefined) return prev; const next = prev.slice(); next[index] = text; return next; });
+    });
+    es.addEventListener('done', (e) => { setDone(JSON.parse((e as MessageEvent).data) as DoneInfo); setLost(false); es.close(); });
+    es.onerror = () => setLost(true); // EventSource reconnects by itself with Last-Event-ID
+    es.onopen = () => setLost(false);
+    return () => es.close();
+  }, [jobId]);
+
+  useEffect(() => {
+    if (stick.current && box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [lines]);
+
+  useEffect(() => {
+    if (done) return;
+    const t = setInterval(() => setTick((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, [done]);
+
+  const elapsedS = done ? Math.round(done.ms / 1000) : startedAt ? Math.max(0, Math.floor((Date.now() - Date.parse(startedAt)) / 1000)) : 0;
+  const state = done ? done.status : lost ? 'reconnecting' : 'running';
+
+  return (
+    <Sheet onClose={onClose} label={`Deploy ${project}`}>
+      <div className="deploy-head">
+        <div>
+          <h2 className="sheet-title">Deploy {project} <span className="mono muted">→ {branch}</span></h2>
+          <div className="small muted">{elapsedS}s{done && done.exitCode !== null ? ` · exit ${done.exitCode}` : ''}</div>
+        </div>
+        <span className={`pill pill-${state}`}>{state}</span>
+      </div>
+      <pre
+        ref={box}
+        className="deploy-log"
+        onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}
+      >
+        {lines.length === 0 ? 'waiting for output…' : lines.map((l) => l ?? '').join('\n')}
+      </pre>
+      {done?.error && <p className="small" style={{ color: 'var(--bad)' }}>{done.error}</p>}
+      <button type="button" className="btn btn-block" onClick={onClose}>{done ? 'Close' : 'Close (keeps running)'}</button>
     </Sheet>
   );
 }
