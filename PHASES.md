@@ -1,0 +1,99 @@
+# Phases — who does what, and when each phase is done
+
+Each phase is useful on its own and can ship before the next starts. "You" = manual work on servers/accounts (see `SETUP.md`); "Build" = code in this repo.
+
+## Phase 0 — Server prep (you, with the scripts in `server/`)
+
+Goal: sessions and processes survive laptop shutdown; every server reachable only over Tailscale; the dashboard key can run exactly twelve verbs.
+
+| # | Task | Ref |
+|---|------|-----|
+| 0.1 | Tailscale account, HTTPS enabled, servers + phone + laptop joined and named | SETUP A1–A6 |
+| 0.2 | ACL applied, machines tagged (the dashboard host `srvr-a-65-109-28-34` gets `tag:server` + `tag:dashboard`) | SETUP A7 |
+| 0.3 | ~~Public SSH closed~~ — skipped by decision (shared servers) | SETUP A8 |
+| 0.4 | `pm2 startup` + `pm2 save` + `loginctl enable-linger` on every server | SETUP C1 |
+| 0.5 | Claude Code installed, logged in, each project dir trusted, `remote-control` and `--resume <id> --remote-control` each tested once | SETUP C3 |
+| 0.6 | Dedicated key generated on the dashboard host (srvr-a) | SETUP D1 |
+| 0.7 | `deploy-wrapper` installed and edited on every server, key authorized with forced command, host fingerprints recorded | SETUP C5–C7 |
+| 0.8 | `pm2-list` works through the wrapper, `whoami` is denied | SETUP C8 |
+| 0.9 | Google OAuth client created | SETUP B |
+| 0.10 | Inventory handed over: hostnames, env, per-project dir / pm2 name / branches / tmux name | — |
+
+Done when: 0.8 passes on every server and 0.10 is in my hands. Independently valuable even if nothing else ships: Claude sessions in tmux now survive closing the laptop.
+
+## Phase 1 — Read-only dashboard (build)
+
+**Status: DONE 2026-08-27.** Deployed on srvr-a, serving on the tailnet at `https://srvr-a-65-109-28-34.taild1eed0.ts.net`; Google sign-in confirmed; real pm2 / git / commits / Claude sessions visible for both servers. 22 tests green. One production bug found and fixed on first real load: sshd `MaxSessions` (10 channels per connection) — the pool now caps 6 in-flight execs per server (`src/lib/ssh/limiter.ts`).
+
+Goal: open the app on the phone, see every server's pm2 processes, git branch/status/last 5 commits, whether a Claude session is running, and the list of past Claude sessions per project. No buttons that change anything.
+
+Build:
+
+- Next.js 15 App Router, TypeScript, no CSS framework (plain CSS modules, tokens for light/dark). pm2 `ecosystem.config.cjs` for the dashboard host.
+- `servers.config.ts` + zod schema; app refuses to boot on an invalid entry.
+- `lib/ssh/pool.ts`: one `ssh2` client per server, `hostVerifier` pinned to the inventory fingerprint, keepalive, reconnect with backoff, per-call timeout.
+- `lib/protocol.ts`: the eleven verbs as typed functions (`pm2List(server)`, `gitStatus(server, project)` …). The only place an SSH command string is built; every argument is looked up in the inventory by identity.
+- `lib/parse/`: `pm2 jlist` → process rows; `--porcelain=v2 --branch` → branch/ahead/behind/dirty; `git log` `\x1f` format → commits; `claude-sessions` JSON → session rows (zod-validated, ids must be UUIDs).
+- Card UI: "Claude sessions" expandable list per project — title, last active (relative), branch, turn count. Read-only in this phase.
+- Auth.js with Google, `ALLOWED_EMAILS` check in the `signIn` callback, middleware protecting every route including `/api/*`.
+- `GET /api/status`: fans out to all servers in parallel, 10 s in-memory cache, partial results if one server is down (the card shows "unreachable" rather than the whole page failing).
+- `app/page.tsx`: one card per server, production amber edge, process rows, git summary, Claude status. Client polls every 20 s while visible, stops when backgrounded.
+- PWA: `app/manifest.ts`, apple-touch-icon, `viewport-fit=cover` + safe-area padding, shell-only service worker, offline/off-tailnet message.
+- Fake SSH transport (`SSH_FAKE=1`) returning canned outputs so the UI can be developed on the laptop without servers.
+- Tests: protocol builder (rejects unknown project/branch, never interpolates), all three parsers, allowlist callback.
+
+You: `.env.local` on the dashboard host (srvr-a), `npm ci && npm run build`, `pm2 start`, `tailscale serve`, add to home screen (SETUP D3–D4).
+
+Done when: the home-screen app shows live status of every server over the tailnet, a wrong Google account is rejected, and pulling srv-C's network cable shows "unreachable" on its card only.
+
+## Phase 2 — Mutations (build)
+
+Goal: restart a process, fetch, and start / link / stop a Claude Remote Control session from the phone, with Face ID in front of anything that matters.
+
+Build:
+
+- Passkey registration (`/settings/passkey`, first run) and assertion endpoints with `@simplewebauthn`; credentials in `DATA_DIR/passkeys.json`.
+- Step-up: a successful assertion mints a 60-second, single-action token bound to `{server, project, verb}`; mutation routes require it for `env: production`, for all `rc-*` verbs, and for deploys.
+- Routes: `POST /api/pm2/restart`, `POST /api/git/fetch`, `POST /api/rc/start`, `POST /api/rc/stop`, `POST /api/rc/link`. All require the `X-Requested-With: server-control` header (CSRF) and a zod-validated body of ids only.
+- Audit: `DATA_DIR/audit.jsonl`, one line per call: time, email, verb, server, project, result. Link reveals are logged as events without the link itself.
+- UI: bottom-sheet confirmation ("Restart api on srv-A · production?"), Face ID prompt inside it, toast on completion, optimistic "restarting…" state on the row. Remote Control control per project: Start → spinner while polling `rc-link` (the CLI takes a few seconds to print the URL) → "Open in Claude" button (reveal = step-up) → Stop.
+- Start has three entry points: **New session**, **Resume latest**, and **Resume** on any row of the session list. `POST /api/rc/start` body is `{server, project, session: 'new' | 'latest' | <uuid>}`; the uuid must also appear in the last `claude-sessions` result the server fetched for that project, otherwise 400.
+- A running session's row is highlighted when its id matches the one in the Remote Control link, so you can see which past session is live.
+- Audit page: last 100 events, read-only.
+
+You: register the passkey on the phone; confirm the `rc-start` → link → Stop loop against one project.
+
+Done when: from the phone, restart of a production process requires Face ID and appears in the audit log; a new Claude session can be started, opened in the Claude app, and stopped; a past session picked from the list resumes with its history visible in the Claude app; a request without the header, with an unknown project id, or with a session id not in that project's list is rejected with 4xx.
+
+## Phase 3 — Deploys (build)
+
+Goal: pick an allowed branch, watch `deploy.sh` run, know when it finished and whether it succeeded.
+
+Build:
+
+- `POST /api/deploy` returns a job id; `GET /api/deploy/:id/stream` is an SSE stream of the wrapper's stdout/stderr with a final `done {exitCode}` event. Streams survive the phone locking (reconnect resumes from a buffered offset).
+- Branch picker populated from the inventory only; step-up always required.
+- Only one deploy per project at a time; the button disables while one is running, on every device.
+- Deploy history in the audit log with exit code and duration.
+
+You: `deploy.sh` committed in every repo (SETUP C4); decide `--ignore-scripts` per project.
+
+Done when: a staging deploy streams to the phone end to end, a failing build shows a red completion state, and a branch not in the allowlist cannot be submitted even by hand-crafted request.
+
+## Phase 4 — Logs (build)
+
+Goal: last 100 lines on demand, then a live tail, with secrets masked.
+
+Build:
+
+- Redaction filter (`lib/redact.ts`) with tests: `KEY=`, `TOKEN=`, `SECRET=`, `PASSWORD=`, `postgres://`, `mysql://`, `mongodb+srv://`, `Bearer …`, JWT shapes, AWS `AKIA…`. Ships before either log feature.
+- `GET /api/logs/:server/:project` snapshot via `pm2-logs`; live tail added as a twelfth wrapper verb (`pm2-tail`) streamed over SSE, capped at 10 minutes per stream.
+- Log panel scrolls inside its own container; pause/resume; copy disabled for redacted spans.
+
+Done when: a startup error containing a fake connection string shows on the phone with the credential masked, and the tail stops cleanly when the panel closes.
+
+## Later, only if wanted
+
+- Push notification on deploy completion or Remote Control going offline (needs a Web Push subscription; iOS supports it for home-screen PWAs).
+- Second operator (would need roles; explicitly out of scope today).
+- Terminal: decided against. Revisit only with a concrete reason.

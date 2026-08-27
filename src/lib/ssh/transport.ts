@@ -1,0 +1,30 @@
+import type { Server } from '../inventory';
+import type { Command } from '../protocol';
+
+export interface ExecResult {
+  stdout: string;
+  stderr: string;
+  /** Exit code, or null if the channel closed without one. */
+  code: number | null;
+}
+
+export interface ExecOptions {
+  timeoutMs?: number;
+}
+
+/** Something that can run a verb on a server. Real: SshPool. Dev: FakeTransport. */
+export interface Transport {
+  exec(server: Server, command: Command, opts?: ExecOptions): Promise<ExecResult>;
+  close(): Promise<void>;
+}
+
+export class TransportError extends Error {
+  constructor(
+    message: string,
+    public readonly serverId: string,
+    options?: { cause?: unknown },
+  ) {
+    super(message, options);
+    this.name = 'TransportError';
+  }
+}

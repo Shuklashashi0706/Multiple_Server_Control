@@ -54,7 +54,7 @@ One dashboard, self-hosted once, on a host that is a member of the Tailscale net
 
 **Decided against Vercel.** Vercel functions are not on the tailnet and have no static egress IP, so they cannot reach servers whose SSH port is private. Using Vercel would mean public SSH on every box and the deploy key stored in a third party's env vars. It is also a poor fit for a long-lived SSH connection pool and streamed deploy output.
 
-**Decided: the dashboard runs on srv-B, the dev server**, under pm2 next to that server's own apps, exposed with `tailscale serve`. Not on a production server. srv-B reaches itself over `ssh localhost` like any other entry in the inventory, so the code path is identical for every server. This means srv-B holds the key that can reach the others; the forced-command wrapper (section 3) is what keeps that acceptable.
+**Decided: the dashboard runs on srv-A (`srvr-a-65-109-28-34`)**, under pm2 next to that server's own apps, exposed with `tailscale serve`. It reaches itself over `ssh localhost` like any other entry in the inventory, so the code path is identical for every server. This means srv-A holds the key that can reach the others; the forced-command wrapper (section 3) is what keeps that acceptable.
 
 ### Transport: SSH from the dashboard
 
@@ -62,8 +62,8 @@ The dashboard holds an inventory and connects out over SSH using the `ssh2` npm 
 
 **Important: there is no `execFile` over SSH.** `ssh2` `exec` sends a single command *string* to the remote `sshd`, which hands it to the login shell. There is no argv array; `;` and backticks are live. Consequences:
 
-- The dashboard has exactly one module that builds command strings, from a fixed table keyed by action. Parameters are matched by identity against the inventory (`branches.includes(branch)`) and then shell-quoted anyway. Nothing from an HTTP request is ever interpolated directly.
-- The server-side forced-command wrapper (section 3) re-validates independently. It is mandatory, not optional.
+- The dashboard never sends raw shell. It sends one of twelve **verbs** (`pm2-list`, `git-status <project>`, `git-log <project>`, `git-fetch <project>`, `pm2-restart <project>`, `pm2-logs <project>`, `claude-sessions <project>`, `rc-status|rc-link|rc-stop <project>`, `rc-start <project> [new|latest|<session-id>]`, `deploy <project> <branch>`), built in exactly one module from values matched by identity against the inventory. The session id is the one value that originates on the client; it is checked against a UUID regex on both sides and against the project's transcript directory on the server. Nothing from an HTTP request is ever interpolated.
+- The server-side forced-command wrapper (`server/deploy-wrapper.sh`, section 3) is the only thing that knows the real commands. It maps verb → command from its own per-server table and denies anything else. It is mandatory, not optional; see `SETUP.md` C5.
 
 ### Network: Tailscale
 
@@ -71,7 +71,7 @@ Tailscale is a private WireGuard mesh. Every device on it gets a stable private 
 
 Here it does three jobs:
 
-- Servers close port 22 to the internet. Only tailnet members can SSH in.
+- (Optional, currently not done: servers close port 22 to the internet. Kept public because other developers use these servers; the forced-command wrapper is then the control that bounds a stolen dashboard key.)
 - The dashboard has no public URL. `tailscale serve` exposes it on `dashboard.tailnet.ts.net` with a valid HTTPS certificate, which the PWA needs for its service worker.
 - ACLs restrict the dashboard host to port 22 on the servers, and the phone to port 443 on the dashboard host, and nothing else.
 
@@ -109,6 +109,7 @@ The branch list and the pm2 name are security controls, not UI convenience.
 - pm2: `pm2 jlist` → name, id, state, uptime, restarts, memory, CPU.
 - git per project: `git -C <dir> status --porcelain=v2 --branch` (branch, ahead/behind, dirty count) and `git -C <dir> log -5 --format='%h%x1f%an%x1f%ar%x1f%s'` (last 5 commits).
 - Remote Control per project: `tmux has-session -t <tmux>` → running / stopped, plus the current link if running.
+- Claude sessions per project: Claude Code keeps one transcript per session at `~/.claude/projects/<project dir with non-alphanumerics → "-">/<session-id>.jsonl`; there is no CLI to list them. `server/claude-sessions.mjs` reads that directory and returns the newest 20 as JSON: id, title (Claude's summary if present, else the first prompt), last active, git branch, turn count. Shown as an expandable list in the project card.
 
 Polling is on demand from the client every 15–30 s with a short server-side cache, so a closed phone generates no traffic.
 
@@ -123,15 +124,30 @@ Polling is on demand from the client every 15–30 s with a short server-side ca
 - Prerequisites on each server: `claude auth login` with a Pro/Max/Team subscription (API keys are not supported); each project dir trusted once interactively; the telemetry-disabling env vars must not be set.
 - Permission prompts are forwarded to the phone and can be approved there. Server mode exits after roughly 10 minutes of network outage.
 
-Dashboard flow, all arguments from the inventory, none from the request:
+Three ways to start, chosen from the session list in the card. Verified live on the servers 2026-08-27 (Claude Code 2.1.24x):
 
 ```
-Start   tmux new-session -d -s <tmux> -c <dir> \
-          'claude remote-control --name <name> 2>&1 | tee -a ~/.rc/<tmux>.log'
-Link    grep -o 'https://claude.ai/code/[A-Za-z0-9_-]*' ~/.rc/<tmux>.log | tail -1
+New       claude remote-control --spawn=same-dir --name <project>
+Latest    claude remote-control --spawn=same-dir --continue --name <project>
+Specific  claude --resume <session-id> --remote-control
+```
+
+- `--spawn=same-dir` answers a one-time "spawn mode" question newer versions ask in server mode; without it the process waits at that prompt forever.
+- Server mode prints an **environment** link, `https://claude.ai/code?environment=env_<24 chars>`, from which the app spawns sessions; a resumed session prints a **session** link, `https://claude.ai/code/session_<24 chars>`. The wrapper matches both with bounded lengths because the TUI can print text right after the URL.
+- Resuming a large session shows "Resume from summary / full / don't ask"; the wrapper presses Enter (recommended default) when that prompt appears.
+- Remote Control refuses untrusted directories; every project dir must be trusted once (`claude` in the dir, or `hasTrustDialogAccepted` in `~/.claude.json`).
+
+Dashboard flow, all arguments from the inventory except the session id, which the wrapper checks is a UUID *and* an existing transcript of that project:
+
+```
+Start   tmux new-session -d -s <tmux> -c <dir> "<one of the three above>"
+        tmux pipe-pane -t <tmux> -o "cat >> ~/.rc/<tmux>.log"     # record the pane; keeps the TTY real
+Link    strip ANSI from the log, grep 'https://claude.ai/code/[A-Za-z0-9_-]*'; fall back to tmux capture-pane
 Status  tmux has-session -t <tmux>
 Stop    tmux send-keys -t <tmux> C-c ; sleep 2 ; tmux kill-session -t <tmux>
 ```
+
+`pipe-pane` rather than `| tee`: a pipe on stdout would make Claude think it has no terminal and break interactive resume.
 
 The link is a bearer credential to an agent with shell access on the server. It is hidden behind a tap, revealed only after passkey step-up, and every start / stop / reveal is audited.
 

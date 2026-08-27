@@ -1,0 +1,36 @@
+// Tailscale access policy for the server control dashboard.
+// Paste into: https://login.tailscale.com/admin/acls  (Access Controls)
+//
+// Tags: apply "tag:server" to every app server, and BOTH "tag:server" and
+// "tag:dashboard" to the dashboard host, srvr-a-65-109-28-34 (it hosts the dashboard and is also a server).
+// Your phone and laptop stay untagged: they are "autogroup:member" devices.
+{
+  "tagOwners": {
+    "tag:server":    ["autogroup:admin"],
+    "tag:dashboard": ["autogroup:admin"]
+  },
+
+  "acls": [
+    // Phone / laptop -> dashboard UI (tailscale serve on 443).
+    { "action": "accept", "src": ["autogroup:member"], "dst": ["tag:dashboard:443"] },
+
+    // Dashboard host -> every server on SSH. This is the only server-to-server path.
+    { "action": "accept", "src": ["tag:dashboard"], "dst": ["tag:server:22"] },
+
+    // Laptop -> servers on SSH, for the "anything unusual happens in a real terminal" cases.
+    // Remove this line if you want the dashboard host to be the ONLY thing that can SSH.
+    { "action": "accept", "src": ["autogroup:member"], "dst": ["tag:server:22"] }
+  ],
+
+  // No Tailscale SSH rules: plain sshd with keys is used throughout.
+  "ssh": [],
+
+  // Sanity tests, evaluated by the admin console when you save.
+  // Tests must name a concrete user or tag — "autogroup:member" is NOT accepted here
+  // (it is fine in "acls" above). Replace the login below with yours as shown on the Machines page.
+  "tests": [
+    { "src": "tag:dashboard",        "accept": ["tag:server:22"], "deny": ["tag:server:80", "tag:server:3000"] },
+    { "src": "tag:server",           "deny":   ["tag:server:22", "tag:dashboard:443"] },
+    { "src": "ShashiNFThing@github", "accept": ["tag:server:22", "tag:dashboard:443"], "deny": ["tag:server:3000"] }
+  ]
+}
