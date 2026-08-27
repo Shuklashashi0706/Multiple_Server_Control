@@ -117,6 +117,15 @@ The last line is the "Resume with Remote Control" path the dashboard uses; confi
 
 Make sure `DISABLE_TELEMETRY`, `DO_NOT_TRACK`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_GROWTHBOOK` are **not** set in the environment — Remote Control refuses to start with them.
 
+**C3b. Git must work without a terminal.** The wrapper runs `git fetch` / `pull` with no TTY, so a repo whose remote is `https://github.com/…` with no credential helper fails with *"could not read Username"*. Fix per repo, for repos the server's SSH key (`ssh -T git@github.com` → `Hi ShashiNFThing!`) can read:
+
+```bash
+git -C /path/to/repo remote set-url origin git@github.com:NFThing/<repo>.git
+git -C /path/to/repo fetch --all --prune      # must succeed
+```
+
+Done 2026-08-28 for: srvr-a `img_eval_ai_agent` (the other four were SSH already); srvr-b `pulse_dashboard`, `membrane_dm_dashboard`, `women_growth_dashboard`. **The other 16 srvr-b repos return "Repository not found" for the `ShashiNFThing` key** — that GitHub account has no access to them, so Fetch and Deploy fail for those until either (a) that account (or a machine user whose key is on the server) is given read access in the NFThing org, or (b) a fine-grained PAT with read access is stored on the server with `git config --global credential.helper store`. Do **not** use a global `url.insteadOf` rewrite: it silently breaks other developers' HTTPS pulls on repos the key cannot read.
+
 **C4. deploy.sh in each repo — optional.** Without it the wrapper does a *code-only* deploy: `git fetch --all --prune`, `git checkout <branch>`, `git pull --ff-only`, `pm2 restart <name>`. That is enough for apps that run from source (Python, plain Node). Apps that need `npm ci` / `npm run build` (Next.js, Vite) need a `deploy.sh` committed at the repo root — copy `server/deploy.sh.example`, adjust, `chmod +x`. Example:
 
 ```bash
@@ -144,7 +153,7 @@ nano /usr/local/bin/deploy-wrapper     # edit the four inventory lines at the to
 node /usr/local/bin/claude-sessions.mjs /srv/api   # sanity check: JSON list of that project's sessions
 ```
 
-Verbs the wrapper accepts: `pm2-list`, `git-status`, `git-log`, `git-fetch`, `pm2-restart`, `pm2-logs`, `claude-sessions`, `rc-status`, `rc-start [new|latest|<session-id>]`, `rc-link`, `rc-stop`, `deploy <branch>` — each with a `<project>` that must be a key in the wrapper's table.
+Verbs the wrapper accepts: `pm2-list`, `git-status`, `git-log`, `git-fetch`, `pm2-restart`, `pm2-logs`, `pm2-tail`, `claude-sessions`, `rc-status`, `rc-start [new|latest|<session-id>]`, `rc-link`, `rc-stop`, `deploy <branch>` — each with a `<project>` that must be a key in the wrapper's table. Regenerate per-server copies with `npm run wrappers` whenever `servers.config.ts` or the template changes, then reinstall.
 
 **C6. Authorize the dashboard key** (key is generated in D1 — come back here after that):
 

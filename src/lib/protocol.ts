@@ -14,6 +14,7 @@ export type Verb =
   | 'git-fetch'
   | 'pm2-restart'
   | 'pm2-logs'
+  | 'pm2-tail'
   | 'claude-sessions'
   | 'rc-status'
   | 'rc-start'
@@ -68,6 +69,10 @@ export const cmd = {
   },
   pm2Logs(server: Server, project: string): Command {
     return make('pm2-logs', [projectOf(server, project).name], false);
+  },
+  /** Live tail; the wrapper caps it at 10 minutes, the caller closes it sooner. */
+  pm2Tail(server: Server, project: string): Command {
+    return make('pm2-tail', [projectOf(server, project).name], false);
   },
   claudeSessions(server: Server, project: string): Command {
     return make('claude-sessions', [projectOf(server, project).name], false);

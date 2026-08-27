@@ -12,6 +12,8 @@ export interface ExecOptions {
   timeoutMs?: number;
   /** Receive output as it arrives (deploy logs). The full result is still returned at the end. */
   onData?: (chunk: string, kind: 'stdout' | 'stderr') => void;
+  /** Abort a long-running command (log tail): closes the channel, the remote process gets EOF/SIGPIPE. */
+  signal?: AbortSignal;
 }
 
 /** Something that can run a verb on a server. Real: SshPool. Dev: FakeTransport. */

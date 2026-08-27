@@ -12,7 +12,8 @@
 #   git-log     <project>     -> last 5 commits, fields separated by \x1f
 #   git-fetch   <project>     -> git fetch --all --prune
 #   pm2-restart <project>     -> pm2 restart <pm2 name>
-#   pm2-logs    <project>     -> pm2 logs <pm2 name> --lines 100 --nostream
+#   pm2-logs    <project>     -> pm2 logs <pm2 name> --lines 100 --nostream --raw
+#   pm2-tail    <project>     -> pm2 logs <pm2 name> --lines 0 --raw, live, max 10 minutes
 #   claude-sessions <project> -> JSON list of Claude Code sessions for the project dir
 #   rc-status   <project>     -> "running" | "stopped"
 #   rc-start    <project> [new|latest|<session-uuid>]
@@ -80,7 +81,22 @@ case "$verb" in
 
   pm2-logs)
     (( n == 2 )) || deny
-    exec pm2 logs "${PM2_NAME[$p]}" --lines 100 --nostream ;;
+    exec pm2 logs "${PM2_NAME[$p]}" --lines 100 --nostream --raw ;;
+
+  pm2-tail)
+    # Live tail, new lines only; hard-capped at 10 minutes even if the dashboard forgets to close it.
+    # pm2 logs is backgrounded and killed as soon as our stdin hits EOF, which is what happens the
+    # instant the dashboard closes the SSH channel — a quiet log would otherwise never notice.
+    (( n == 2 )) || deny; ok
+    timeout 600 pm2 logs "${PM2_NAME[$p]}" --lines 0 --raw &
+    child=$!
+    trap 'kill "$child" 2>/dev/null' EXIT
+    cat >/dev/null &
+    waiter=$!
+    wait -n "$child" "$waiter" 2>/dev/null
+    kill "$child" "$waiter" 2>/dev/null
+    wait "$child" 2>/dev/null
+    exit 0 ;;
 
   claude-sessions)
     (( n == 2 )) || deny

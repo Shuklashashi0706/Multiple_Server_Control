@@ -85,6 +85,30 @@ async function fakeDeploy(project: string, branch: string, opts: ExecOptions): P
   return { stdout: out, stderr: '', code: 0 };
 }
 
+const FAKE_LOG = [
+  '2026-08-28T09:00:01.120Z listening on :4000',
+  '2026-08-28T09:00:01.121Z env loaded: DATABASE_URL=postgres://app:s3cr3t@db.internal:5432/prod REDIS_URL=redis://cache:6379',
+  '2026-08-28T09:00:02.004Z GET /health 200 3ms',
+  '2026-08-28T09:00:05.771Z stripe client init STRIPE_SECRET_KEY=sk_live_51HqABCDEFGHIJKLMNOP',
+  '2026-08-28T09:00:06.010Z Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c',
+  '2026-08-28T09:00:09.400Z POST /pulses/validate 200 41ms',
+  '2026-08-28T09:00:12.902Z warn: slow query 1203ms select * from users where …',
+];
+
+async function fakeTail(opts: ExecOptions): Promise<ExecResult> {
+  let n = 0;
+  while (!opts.signal?.aborted && n < 600) {
+    await sleep(900 + Math.random() * 600);
+    if (opts.signal?.aborted) break;
+    const line = n % 7 === 3
+      ? `${new Date().toISOString()} refresh token=tok_${Math.random().toString(36).slice(2)} for user 42\n`
+      : `${new Date().toISOString()} GET /api/items/${n} 200 ${Math.floor(Math.random() * 40)}ms\n`;
+    opts.onData?.(line, 'stdout');
+    n++;
+  }
+  return { stdout: '', stderr: '', code: null };
+}
+
 export class FakeTransport implements Transport {
   async exec(server: Server, command: Command, opts: ExecOptions = {}): Promise<ExecResult> {
     await sleep(120 + Math.random() * 200);
@@ -94,6 +118,8 @@ export class FakeTransport implements Transport {
     const [verb, project = '', arg = ''] = command.text.split(' ');
     const ok = (stdout: string): ExecResult => ({ stdout, stderr: '', code: 0 });
     if (verb === 'deploy') return fakeDeploy(project, arg, opts);
+    if (verb === 'pm2-tail') return fakeTail(opts);
+    if (verb === 'pm2-logs') return ok(FAKE_LOG.join('\n') + '\n');
     switch (verb) {
       case 'pm2-list': return ok(pm2List(server));
       case 'git-status': return ok(gitStatus(server, project));
@@ -107,7 +133,6 @@ export class FakeTransport implements Transport {
       case 'rc-stop': return ok('stopped\n');
       case 'git-fetch': return ok('');
       case 'pm2-restart': return ok(`[PM2] Applying action restartProcessId on app [${project}]\n`);
-      case 'pm2-logs': return ok('0|api | listening on :4000\n0|api | DATABASE_URL=postgres://u:p@h/db\n');
       case 'deploy': return ok('fake deploy\n');
       default: return { stdout: '', stderr: 'denied\n', code: 1 };
     }

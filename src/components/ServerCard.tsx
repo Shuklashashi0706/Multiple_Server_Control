@@ -16,6 +16,7 @@ type Act = (a: UIAction) => void;
 export interface DeployHandlers {
   onDeploy: (server: ServerStatus, p: ProjectStatus) => void;
   onViewDeploy: (job: { jobId: string; project: string; branch: string }) => void;
+  onLogs: (server: string, project: string) => void;
 }
 
 function mk(server: ServerStatus, project: string, verb: UIAction['verb'], title: string, arg?: string): UIAction {
@@ -80,6 +81,7 @@ function ProjectBlock({ p, server, busy, onAction, deploy }: { p: ProjectStatus;
           </>
         )}
         <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onAction(mk(server, p.name, 'git-fetch', `git fetch · ${p.name}`))}>Fetch</button>
+        <button type="button" className="btn btn-sm" onClick={() => deploy.onLogs(server.id, p.name)}>Logs</button>
         {deploying ? (
           <button type="button" className="btn btn-sm btn-deploying" onClick={() => deploy.onViewDeploy({ jobId: deploying.jobId, project: p.name, branch: deploying.branch })}>
             <span className="dot warn" aria-hidden="true" /> Deploying {deploying.branch} · view

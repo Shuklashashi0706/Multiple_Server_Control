@@ -86,6 +86,8 @@ Done when: a staging deploy streams to the phone end to end, a failing build sho
 
 ## Phase 4 — Logs (build)
 
+**Status 2026-08-28: built.** `src/lib/redact.ts` (URL credentials, `KEY=value` / JSON / query forms, Bearer/Basic, JWTs, AWS/GitHub/Slack/OpenAI/Stripe/Google key shapes, PEM blocks) with tests; `GET /api/logs` snapshot (`pm2 logs --lines 100 --raw`, pm2 chatter stripped, last 400 lines, redacted) and `GET /api/logs/tail` SSE (`pm2-tail` verb = `timeout 600 pm2 logs --lines 0 --raw`, aborted when the panel closes, 10-minute cap on both ends). Every snapshot and tail is audited with line and redaction counts. Phone UI: **Logs** button per project → panel with Reload and a **Follow live** toggle; scrolls inside its own box.
+
 Goal: last 100 lines on demand, then a live tail, with secrets masked.
 
 Build:

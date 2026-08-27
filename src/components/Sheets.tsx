@@ -172,6 +172,91 @@ export function DeployPanel({ jobId, project, branch, onClose }: { jobId: string
   );
 }
 
+const MAX_CLIENT_LINES = 2000;
+
+export function LogsPanel({ server, project, onClose }: { server: string; project: string; onClose: () => void }) {
+  const [lines, setLines] = useState<string[]>([]);
+  const [redacted, setRedacted] = useState(0);
+  const [truncated, setTruncated] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [live, setLive] = useState(false);
+  const [liveState, setLiveState] = useState<'off' | 'on' | 'ended'>('off');
+  const box = useRef<HTMLPreElement>(null);
+  const stick = useRef(true);
+
+  const load = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const r = await fetch(`/api/logs?server=${server}&project=${project}`, { cache: 'no-store' });
+      const j = (await r.json()) as { lines?: string[]; redacted?: number; truncated?: boolean; error?: string };
+      if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
+      setLines(j.lines ?? []);
+      setRedacted(j.redacted ?? 0);
+      setTruncated(!!j.truncated);
+      stick.current = true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { void load(); }, [server, project]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!live) { setLiveState('off'); return; }
+    const es = new EventSource(`/api/logs/tail?server=${server}&project=${project}`);
+    setLiveState('on');
+    es.addEventListener('line', (e) => {
+      const { text } = JSON.parse((e as MessageEvent).data) as { text: string };
+      setLines((prev) => (prev.length >= MAX_CLIENT_LINES ? [...prev.slice(-MAX_CLIENT_LINES + 1), text] : [...prev, text]));
+    });
+    es.addEventListener('end', () => { setLiveState('ended'); es.close(); });
+    es.addEventListener('error', (e) => {
+      const d = (e as MessageEvent).data as string | undefined;
+      if (d) { try { setError((JSON.parse(d) as { message: string }).message); } catch { /* not ours */ } }
+    });
+    return () => es.close();
+  }, [live, server, project]);
+
+  useEffect(() => {
+    if (stick.current && box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [lines]);
+
+  return (
+    <Sheet onClose={onClose} label={`Logs ${project}`}>
+      <div className="deploy-head">
+        <div>
+          <h2 className="sheet-title">Logs · {project}</h2>
+          <div className="small muted">
+            {loading ? 'loading…' : `${lines.length} lines`}
+            {redacted > 0 && ` · ${redacted} secret${redacted === 1 ? '' : 's'} masked`}
+            {truncated && ' · trimmed to the last 400'}
+            {liveState === 'ended' && ' · live tail ended (10 min cap)'}
+          </div>
+        </div>
+        <button type="button" className={`btn btn-sm ${live ? 'btn-accent' : ''}`} onClick={() => setLive((v) => !v)} aria-pressed={live}>
+          {live ? '● Live' : 'Follow live'}
+        </button>
+      </div>
+      {error && <p className="small" style={{ color: 'var(--bad)' }}>{error}</p>}
+      <pre
+        ref={box}
+        className="deploy-log"
+        onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}
+      >
+        {loading && lines.length === 0 ? 'loading…' : lines.length === 0 ? '(no output)' : lines.join('\n')}
+      </pre>
+      <div className="sheet-actions">
+        <button type="button" className="btn" onClick={() => void load()} disabled={loading}>Reload</button>
+        <button type="button" className="btn btn-primary" onClick={onClose}>Close</button>
+      </div>
+    </Sheet>
+  );
+}
+
 export function Toast({ toast }: { toast: { kind: 'ok' | 'err'; text: string } | null }) {
   if (!toast) return null;
   return <div className={`toast toast-${toast.kind}`} role="status">{toast.text}</div>;

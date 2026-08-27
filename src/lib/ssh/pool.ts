@@ -133,6 +133,9 @@ export class SshPool implements Transport {
           stream.close();
           reject(new TransportError(`${command.verb} timed out after ${timeoutMs} ms`, server.id));
         }, timeoutMs);
+        const onAbort = () => { stream.close(); };
+        opts.signal?.addEventListener('abort', onAbort, { once: true });
+        stream.on('close', () => opts.signal?.removeEventListener('abort', onAbort));
         stream.on('data', (d: Buffer) => { const s = d.toString('utf8'); stdout += s; opts.onData?.(s, 'stdout'); });
         stream.stderr.on('data', (d: Buffer) => { const s = d.toString('utf8'); stderr += s; opts.onData?.(s, 'stderr'); });
         stream.on('error', (e: Error) => {

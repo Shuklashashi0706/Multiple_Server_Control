@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import type { StatusSnapshot } from '@/lib/status';
 import { ServerCard } from './ServerCard';
 import { relativeTime } from './format';
-import { ConfirmSheet, DeployPanel, DeploySheet, LinkSheet, Toast, type DeployPick, type UIAction } from './Sheets';
+import { ConfirmSheet, DeployPanel, DeploySheet, LinkSheet, LogsPanel, Toast, type DeployPick, type UIAction } from './Sheets';
 import { PasskeyRequiredError, performAction, startDeploy, stepUp } from './client-api';
 
 const POLL_MS = 20_000;
@@ -23,6 +23,7 @@ export function Dashboard({ userEmail }: { userEmail: string }) {
   const [link, setLink] = useState<{ link: string; project: string } | null>(null);
   const [pick, setPick] = useState<DeployPick | null>(null);
   const [panel, setPanel] = useState<{ jobId: string; project: string; branch: string } | null>(null);
+  const [logs, setLogs] = useState<{ server: string; project: string } | null>(null);
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -165,6 +166,7 @@ export function Dashboard({ userEmail }: { userEmail: string }) {
               deploy={{
                 onDeploy: (server, p) => setPick({ server: server.id, project: p.name, env: server.env, branches: p.branches, current: p.git?.branch ?? null }),
                 onViewDeploy: setPanel,
+                onLogs: (server, project) => setLogs({ server, project }),
               }}
             />
           ))}
@@ -179,6 +181,7 @@ export function Dashboard({ userEmail }: { userEmail: string }) {
       {link && <LinkSheet link={link.link} project={link.project} onClose={() => setLink(null)} />}
       {pick && <DeploySheet pick={pick} busy={busy} onCancel={() => setPick(null)} onConfirm={deployNow} />}
       {panel && <DeployPanel jobId={panel.jobId} project={panel.project} branch={panel.branch} onClose={closePanel} />}
+      {logs && <LogsPanel server={logs.server} project={logs.project} onClose={() => setLogs(null)} />}
       <Toast toast={toast} />
     </main>
   );
