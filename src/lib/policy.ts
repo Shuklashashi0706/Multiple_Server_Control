@@ -1,0 +1,16 @@
+// Pure policy, safe to import from client components (no Node APIs).
+import type { Verb } from './protocol';
+
+export type StepUpVerb = Verb | 'passkey-register';
+export type Env = 'production' | 'staging' | 'development';
+
+/** Which actions need Face ID. Reads never do; git-fetch is deliberately excluded. */
+export function needsStepUp(env: Env | null, verb: StepUpVerb): boolean {
+  if (verb === 'rc-start' || verb === 'rc-stop' || verb === 'rc-link' || verb === 'deploy' || verb === 'passkey-register') return true;
+  if (verb === 'pm2-restart') return env === 'production';
+  return false;
+}
+
+/** The header every mutation must carry; browsers never attach it cross-site. */
+export const CSRF_HEADER = 'x-requested-with';
+export const CSRF_VALUE = 'server-control';

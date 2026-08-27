@@ -48,6 +48,8 @@ Done when: the home-screen app shows live status of every server over the tailne
 
 ## Phase 2 — Mutations (build)
 
+**Status 2026-08-27: built and deployed; awaiting first passkey registration from the iPhone.** Single audited `POST /api/action` (pm2-restart, git-fetch, rc-start new|latest|<uuid>, rc-stop, rc-link) behind a CSRF header + zod + inventory checks; WebAuthn passkeys (`/settings/passkey`, SimpleWebAuthn v13) minting 60-second single-use step-up tokens bound to one action; `data/audit.jsonl` + `/audit` page; bottom-sheet confirmations and a link sheet on the phone. 28 tests. Note: a running session cannot be matched to a transcript row (link ids differ from transcript ids), so the "highlight the live session" idea was dropped; the project shows *Claude running* instead.
+
 Goal: restart a process, fetch, and start / link / stop a Claude Remote Control session from the phone, with Face ID in front of anything that matters.
 
 Build:

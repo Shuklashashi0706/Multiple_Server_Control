@@ -66,7 +66,9 @@ export class FakeTransport implements Transport {
       case 'git-log': return ok(gitLog());
       case 'claude-sessions': return ok(sessions(project));
       case 'rc-status': return ok(server.id === 'srv-a' && project === 'api' ? 'running\n' : 'stopped\n');
-      case 'rc-link': return ok('https://claude.ai/code/7c9e6679-7425-40de-944b-e07fc1f90ae7\n');
+      case 'rc-link': return ok(command.text.includes('pulse') || Math.random() < 0.5
+        ? 'https://claude.ai/code?environment=env_01LVjQWgE41PgCjj7h7QJKZx\n'
+        : 'https://claude.ai/code/session_013jXUwMt8jUnu9qJxV1qcEF\n');
       case 'rc-start': return ok('started\n');
       case 'rc-stop': return ok('stopped\n');
       case 'git-fetch': return ok('');

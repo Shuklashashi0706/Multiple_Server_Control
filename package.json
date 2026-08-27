@@ -14,8 +14,8 @@
     "check:ssh": "node scripts/check-ssh.mjs"
   },
   "dependencies": {
-    "@simplewebauthn/browser": "^9.0.1",
-    "@simplewebauthn/server": "^9.0.3",
+    "@simplewebauthn/browser": "^13.3.0",
+    "@simplewebauthn/server": "^13.3.3",
     "next": "15",
     "next-auth": "beta",
     "react": "19",

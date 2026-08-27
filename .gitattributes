@@ -1,0 +1,6 @@
+# Keep LF everywhere: shell scripts and .mjs files are copied to Linux servers verbatim,
+# and a CRLF wrapper would fail with "\r: command not found".
+* text=auto eol=lf
+*.sh text eol=lf
+*.mjs text eol=lf
+*.png binary
