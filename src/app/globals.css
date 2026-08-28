@@ -309,3 +309,12 @@ h2 { font-size: 1.1rem; }
 
 /* branch row inner stack */
 .branch-main { display: grid; min-width: 0; gap: 1px; }
+
+/* Development-only banner. Impossible to render in production; see components/DemoBanner.tsx. */
+.demo-banner {
+  position: sticky; top: 0; z-index: 60;
+  padding: calc(var(--sat) + 6px) 14px 6px;
+  background: repeating-linear-gradient(135deg, #b45309, #b45309 12px, #92400e 12px, #92400e 24px);
+  color: #fff; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.02em; text-align: center;
+}
+.demo-banner strong { letter-spacing: 0.12em; }

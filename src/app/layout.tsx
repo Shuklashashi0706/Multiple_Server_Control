@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { RegisterSW } from '@/components/RegisterSW';
+import { DemoBanner } from '@/components/DemoBanner';
 
 export const metadata: Metadata = {
   title: 'Server Control',
@@ -33,6 +34,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <body>
+        <DemoBanner />
         {children}
         <RegisterSW />
       </body>

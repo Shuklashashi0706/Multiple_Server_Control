@@ -7,33 +7,50 @@ import { TransportError, type ExecOptions, type ExecResult, type Transport } fro
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * pm2 process names deliberately DIFFER from project names, exactly as they do on the real servers
+ * (project `feed-apis` runs a process called `my-flask-app`). Making them identical here once hid a
+ * real bug where a project name was passed where a process name was expected.
+ */
+const PM2_NAMES: Record<string, string[]> = {
+  'feed-apis': ['my-flask-app'],
+  'img-eval-ai-agent': ['imgeval-master-prod'],
+  'pulse-dashboard': ['pulse-dashboard', 'pulse-junk', 'ex'],
+};
+
 function pm2List(server: Server): string {
   const now = Date.now();
-  const procs = server.projects.flatMap((p, i) => {
-    const base = {
-      pid: 1000 + i,
-      pm2_env: {
-        status: i === 1 ? 'errored' : 'online',
-        pm_uptime: now - (i + 1) * 3_600_000 * 7,
-        restart_time: i === 1 ? 14 : 0,
-        version: '1.4.2',
-        exec_mode: 'fork_mode',
-        pm_cwd: p.dir,
-      },
-      monit: { memory: 68_000_000 + i * 41_000_000, cpu: i === 0 ? 0.3 : 2.1 },
-    };
-    return [{ ...base, name: p.name, pm_id: i }];
-  });
-  // A couple of processes that belong to no registered project, like a real shared box.
+  const procs: unknown[] = [];
+  let id = 0;
+  for (const p of server.projects) {
+    for (const name of PM2_NAMES[p.name] ?? [p.name]) {
+      procs.push({
+        pid: 1000 + id,
+        name,
+        pm_id: id,
+        pm2_env: {
+          status: name.endsWith('-junk') ? 'stopped' : id === 1 ? 'errored' : 'online',
+          pm_uptime: now - (id + 1) * 3_600_000 * 7,
+          restart_time: id === 1 ? 14 : 0,
+          version: '1.4.2',
+          exec_mode: 'fork_mode',
+          pm_cwd: p.dir,
+        },
+        monit: { memory: 68_000_000 + id * 41_000_000, cpu: id === 0 ? 0.3 : 2.1 },
+      });
+      id++;
+    }
+  }
+  // Processes that belong to no registered project, like a real shared box.
   procs.push({
     pid: 2001, name: 'pm2-logrotate', pm_id: 90,
     pm2_env: { status: 'online', pm_uptime: now - 86_400_000, restart_time: 0, version: '2.7.0', exec_mode: 'fork_mode', pm_cwd: '/root/.pm2/modules/pm2-logrotate' },
     monit: { memory: 41_000_000, cpu: 0 },
   });
   procs.push({
-    pid: 2002, name: 'legacy-worker', pm_id: 91,
-    pm2_env: { status: 'stopped', pm_uptime: now - 400_000_000, restart_time: 3, version: '0.1.0', exec_mode: 'fork_mode', pm_cwd: '/root/home/legacy' },
-    monit: { memory: 0, cpu: 0 },
+    pid: 2002, name: 'frontend_test_feed_recc', pm_id: 91,
+    pm2_env: { status: 'online', pm_uptime: now - 400_000_000, restart_time: 3, version: '0.1.0', exec_mode: 'fork_mode', pm_cwd: '/root/home/feed_recc_frontend_test' },
+    monit: { memory: 52_000_000, cpu: 0.1 },
   });
   return JSON.stringify(procs);
 }
@@ -80,15 +97,32 @@ function sessions(dir: string): string {
   ]);
 }
 
-const FAKE_LOG = [
-  '2026-08-28T09:00:01.120Z listening on :4000',
-  '2026-08-28T09:00:01.121Z env loaded: DATABASE_URL=postgres://app:s3cr3t@db.internal:5432/prod REDIS_URL=redis://cache:6379',
-  '2026-08-28T09:00:02.004Z GET /health 200 3ms',
-  '2026-08-28T09:00:05.771Z stripe client init STRIPE_SECRET_KEY=sk_live_51HqABCDEFGHIJKLMNOP',
-  '2026-08-28T09:00:06.010Z Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c',
-  '2026-08-28T09:00:09.400Z POST /pulses/validate 200 41ms',
-  '2026-08-28T09:00:12.902Z warn: slow query 1203ms select * from users where …',
-];
+/** Different shape per process, mirroring what the real servers actually print. */
+function fakeLog(name: string): string[] {
+  if (name.startsWith('imgeval')) {
+    return Array.from({ length: 6 }, (_, i) =>
+      `{"ts": "2026-08-28T09:5${i}:19.613217+00:00", "event": "master_tick", "spawned": 0, "reaped": ${i % 2}}`);
+  }
+  if (name === 'my-flask-app') {
+    return [
+      '[2026-08-28 09:41:02 +0000] [1042] [INFO] Starting gunicorn 21.2.0',
+      '  File "/root/home/feed_apis/.venv/lib/python3.12/site-packages/gunicorn/sock.py", line 185, in create_sockets',
+      "    raise ValueError('certfile \"%s\" does not exist' % conf.certfile)",
+      'ValueError: certfile "/etc/letsencrypt/live/fktr.nfthing.com/cert.pem" does not exist',
+      'DATABASE_URL=postgres://app:s3cr3t@db.internal:5432/prod',
+    ];
+  }
+  if (name === 'pm2-logrotate') {
+    return ['2026-08-28T00:00:00.001Z rotating /root/.pm2/logs/*.log', '2026-08-28T00:00:00.410Z done, 4 files rotated'];
+  }
+  return [
+    `2026-08-28T09:00:01.120Z ${name} listening on :4000`,
+    '2026-08-28T09:00:01.121Z env loaded: REDIS_URL=redis://cache:6379 STRIPE_SECRET_KEY=sk_live_51HqABCDEFGHIJKLMNOP',
+    '2026-08-28T09:00:02.004Z GET /health 200 3ms',
+    '2026-08-28T09:00:06.010Z Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c',
+    `2026-08-28T09:00:12.902Z warn: slow query 1203ms in ${name}`,
+  ];
+}
 
 async function fakeTail(opts: ExecOptions): Promise<ExecResult> {
   let n = 0;
@@ -149,7 +183,7 @@ export class FakeTransport implements Transport {
         return ok(`hostname=${server.id}\nip=${server.publicIp ?? '203.0.113.9'}\nos=Ubuntu 24.04 LTS\nkernel=6.8.0-generic\nuptime=up 3 weeks\n`);
       case 'pm2-list': return ok(pm2List(server));
       case 'pm2-restart': return ok(`[PM2] Applying action restartProcessId on app [${arg1}]\n`);
-      case 'pm2-logs': return ok(FAKE_LOG.join('\n') + '\n');
+      case 'pm2-logs': return ok(fakeLog(arg1).join('\n') + '\n');
       case 'pm2-tail': return fakeTail(opts);
       case 'git-status': return ok(gitStatus(server, arg1));
       case 'git-log': return ok(gitLog());
