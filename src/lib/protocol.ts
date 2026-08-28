@@ -17,6 +17,7 @@ export type Verb =
   | 'git-log'
   | 'git-branches'
   | 'git-fetch'
+  | 'git-pull'
   | 'git-checkout'
   | 'claude-sessions'
   | 'rc-status'
@@ -103,6 +104,13 @@ export const cmd = {
   },
   gitFetch(server: Server, project: string): Command {
     return make('git-fetch', [dirOf(server, project)], true);
+  },
+  /**
+   * Fast-forward the current branch to its upstream. Like checkout, this changes files on disk but
+   * installs, builds and restarts nothing — so it is not limited to `deployBranches`.
+   */
+  gitPull(server: Server, project: string): Command {
+    return make('git-pull', [dirOf(server, project)], true);
   },
   /**
    * Switch the working tree to an existing branch. Deliberately NOT limited to `deployBranches`:

@@ -50,7 +50,7 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
 
   const runner = useActionRunner(load);
 
-  const act = (verb: 'rc-start' | 'rc-stop' | 'rc-link' | 'git-fetch' | 'git-checkout', title: string, arg?: string) =>
+  const act = (verb: 'rc-start' | 'rc-stop' | 'rc-link' | 'git-fetch' | 'git-pull' | 'git-checkout', title: string, arg?: string) =>
     runner.setPending(buildAction({ verb, server: serverId, target: project, arg, env, title }));
 
   const deployNow = useCallback(async (branch: string) => {
@@ -114,6 +114,15 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
             </>
           )}
           <button type="button" className="btn btn-sm" disabled={runner.busy} onClick={() => act('git-fetch', `git fetch · ${project}`)}>Fetch</button>
+          <button
+            type="button"
+            className={`btn btn-sm ${g && g.behind > 0 ? 'btn-accent' : ''}`}
+            disabled={runner.busy}
+            title="git pull --ff-only — updates the files, does not restart anything"
+            onClick={() => act('git-pull', `Pull ${g?.branch ?? 'current branch'} · ${project}`)}
+          >
+            Pull{g && g.behind > 0 ? ` ↓${g.behind}` : ''}
+          </button>
           {d.deploying ? (
             <button type="button" className="btn btn-sm btn-deploying" onClick={() => setPanel({ jobId: d.deploying!.jobId, branch: d.deploying!.branch })}>
               <span className="dot warn" aria-hidden="true" /> Deploying {d.deploying.branch} · view

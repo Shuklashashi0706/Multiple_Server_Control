@@ -83,6 +83,12 @@ describe('protocol', () => {
     expect(cmd.gitCheckout(srv, 'notes', 'main').mutating).toBe(true);
   });
 
+  it('pulls fast-forward-only on any registered project', () => {
+    expect(cmd.gitPull(srv, 'notes').text).toBe('git-pull /root/home/notes');
+    expect(cmd.gitPull(srv, 'notes').mutating).toBe(true);
+    expect(() => cmd.gitPull(srv, 'nope')).toThrow(ProtocolError);
+  });
+
   it('commands are frozen', () => {
     expect(Object.isFrozen(cmd.pm2List(srv))).toBe(true);
   });

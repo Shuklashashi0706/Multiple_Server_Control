@@ -17,6 +17,7 @@
 #   git-log     <dir>               -> last 5 commits, \x1f separated
 #   git-branches <dir>              -> newest 25 remote branches, tab separated
 #   git-fetch   <dir>               -> git fetch --all --prune
+#   git-pull    <dir>               -> git pull --ff-only (no merge, no rebase, no restart)
 #   git-checkout <dir> <branch>     -> git checkout <branch>, only if that ref already exists
 #   claude-sessions <dir>           -> JSON list of Claude Code sessions for that directory
 #   rc-status   <dir>               -> "running" | "stopped"
@@ -148,6 +149,15 @@ case "$verb" in
   git-fetch)
     (( n == 2 )) || deny; git_dir "$arg1" || deny
     ok; exec git -C "$arg1" fetch --all --prune ;;
+
+  git-pull)
+    # Fast-forward only: if the branch has diverged, or the tree is dirty, git refuses and says why.
+    # Nothing is installed, built or restarted — the running process keeps serving the old code.
+    (( n == 2 )) || deny; git_dir "$arg1" || deny
+    ok
+    git -C "$arg1" pull --ff-only 2>&1 || exit 1
+    echo "== $(git -C "$arg1" branch --show-current) now at $(git -C "$arg1" rev-parse --short HEAD)"
+    exit 0 ;;
 
   git-checkout)
     # Switches the working tree only — nothing is installed, built or restarted. git itself refuses

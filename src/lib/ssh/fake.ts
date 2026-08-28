@@ -189,6 +189,10 @@ export class FakeTransport implements Transport {
       case 'git-log': return ok(gitLog());
       case 'git-branches': return ok(branches());
       case 'git-fetch': return ok('');
+      case 'git-pull':
+        return arg1.includes('pulse_mgmt_dashboard') && !arg1.endsWith('_prod')
+          ? { stdout: '', stderr: 'error: Your local changes to the following files would be overwritten by merge:\n\tsrc/index.ts\n', code: 1 }
+          : ok('Updating 9f1c2e7..1a2b3c4\nFast-forward\n src/index.ts | 12 ++++++------\n== main now at 1a2b3c4\n');
       case 'git-checkout':
         return arg2 === 'feature/jsonl-export'
           ? { stdout: '', stderr: "error: Your local changes to 'src/index.ts' would be overwritten by checkout.\n", code: 1 }

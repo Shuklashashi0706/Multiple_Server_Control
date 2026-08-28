@@ -38,6 +38,17 @@ export function ConfirmSheet({ action, stepUp, busy, onCancel, onConfirm }: { ac
         <p className="muted small">Starts Claude Code in tmux on the server and fetches its Remote Control link. Takes a few seconds.</p>
       )}
       {action.verb === 'rc-stop' && <p className="muted small">Sends Ctrl-C to the session and closes the tmux window.</p>}
+      {action.verb === 'git-pull' && (
+        <p className="muted small">
+          <code>git pull --ff-only</code> fetches first, so it can bring in commits the ↓ count does not show
+          yet — that count is only as fresh as the last fetch. Fast-forward only: git refuses rather than
+          merging, rebasing, or discarding uncommitted work. The running process keeps serving the old code
+          until you restart it.
+        </p>
+      )}
+      {action.verb === 'git-checkout' && (
+        <p className="muted small">Switches the files on disk. Nothing is installed, built or restarted.</p>
+      )}
       <div className="sheet-actions">
         <button type="button" className="btn" onClick={onCancel} disabled={busy}>Cancel</button>
         <button type="button" className={`btn btn-primary ${action.env === 'production' ? 'btn-prod' : ''}`} onClick={onConfirm} disabled={busy}>
