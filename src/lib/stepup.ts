@@ -1,5 +1,5 @@
 // Step-up tokens: proof that a passkey assertion happened, bound to ONE action, valid for 60 s,
-// usable once. Minted after a successful WebAuthn assertion, checked by the action route.
+// usable once. Minted after a successful WebAuthn assertion, checked by the acting route.
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { StepUpVerb } from './policy';
@@ -9,7 +9,8 @@ export { needsStepUp } from './policy';
 export interface StepUpAction {
   verb: StepUpVerb;
   server?: string;
-  project?: string;
+  /** What the verb acts on: a project name, or a pm2 process name for pm2 verbs. */
+  target?: string;
   arg?: string;
 }
 
@@ -27,7 +28,7 @@ function sign(payload: string): string {
 }
 
 function canonical(email: string, a: StepUpAction, exp: number, nonce: string): string {
-  return JSON.stringify([email.toLowerCase(), a.verb, a.server ?? '', a.project ?? '', a.arg ?? '', exp, nonce]);
+  return JSON.stringify([email.toLowerCase(), a.verb, a.server ?? '', a.target ?? '', a.arg ?? '', exp, nonce]);
 }
 
 export function mintStepUp(email: string, action: StepUpAction, now = Date.now()): string {
@@ -55,9 +56,9 @@ export function verifyStepUp(token: string | null | undefined, email: string, ac
     return { ok: false, reason: 'malformed' };
   }
   if (!Array.isArray(parsed) || parsed.length !== 7) return { ok: false, reason: 'malformed' };
-  const [pEmail, pVerb, pServer, pProject, pArg, exp, nonce] = parsed as [string, string, string, string, string, number, string];
+  const [pEmail, pVerb, pServer, pTarget, pArg, exp, nonce] = parsed as [string, string, string, string, string, number, string];
   if (pEmail !== email.toLowerCase()) return { ok: false, reason: 'wrong user' };
-  if (pVerb !== action.verb || pServer !== (action.server ?? '') || pProject !== (action.project ?? '') || pArg !== (action.arg ?? '')) {
+  if (pVerb !== action.verb || pServer !== (action.server ?? '') || pTarget !== (action.target ?? '') || pArg !== (action.arg ?? '')) {
     return { ok: false, reason: 'token is for a different action' };
   }
   if (typeof exp !== 'number' || now > exp) return { ok: false, reason: 'expired' };

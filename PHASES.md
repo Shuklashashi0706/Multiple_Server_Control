@@ -86,6 +86,8 @@ Done when: a staging deploy streams to the phone end to end, a failing build sho
 
 ## Phase 4 — Logs (build)
 
+**Status: DONE 2026-08-28 (deployed, commit 30b9614).** `src/lib/redact.ts` masks URL credentials, `KEY=value` / JSON / query-string secrets, bearer/basic headers, JWTs, AWS/GitHub/Slack/Stripe/OpenAI/Google key shapes and PEM blocks (13 tests). `GET /api/logs` = last 100 lines via `pm2-logs --raw` (trimmed to 400), `GET /api/logs/tail` = SSE live tail via the new `pm2-tail` verb, which backgrounds `pm2 logs` and kills it the moment the SSH channel closes (verified: 0 leftover processes) with a 10-minute cap on both ends. Both are audited (`logs`, `logs-tail` with line/redaction counts). Phone: **Logs** button per project → panel with snapshot, "Follow live" toggle, masked-secret count, Reload.
+
 **Status 2026-08-28: built.** `src/lib/redact.ts` (URL credentials, `KEY=value` / JSON / query forms, Bearer/Basic, JWTs, AWS/GitHub/Slack/OpenAI/Stripe/Google key shapes, PEM blocks) with tests; `GET /api/logs` snapshot (`pm2 logs --lines 100 --raw`, pm2 chatter stripped, last 400 lines, redacted) and `GET /api/logs/tail` SSE (`pm2-tail` verb = `timeout 600 pm2 logs --lines 0 --raw`, aborted when the panel closes, 10-minute cap on both ends). Every snapshot and tail is audited with line and redaction counts. Phone UI: **Logs** button per project → panel with Reload and a **Follow live** toggle; scrolls inside its own box.
 
 Goal: last 100 lines on demand, then a live tail, with secrets masked.
@@ -103,3 +105,31 @@ Done when: a startup error containing a fake connection string shows on the phon
 - Push notification on deploy completion or Remote Control going offline (needs a Web Push subscription; iOS supports it for home-screen PWAs).
 - Second operator (would need roles; explicitly out of scope today).
 - Terminal: decided against. Revisit only with a concrete reason.
+
+## Phase 5 — Navigation, registry and adapters (build)
+
+**Status: DONE 2026-08-28.** Reshaped around how the servers are actually used: they are shared, so most
+directories on them are not yours.
+
+- **Home** is a Tailscale-console-style list: one row per server, name and public IP, nothing else. Registry
+  only — no SSH, so it is instant.
+- **`/s/<server>`** has two collapsed sections that load on open: **Processes** (every pm2 process on the box)
+  and **Projects** (only the ones you registered).
+- **`/s/<server>/<project>`** is a page: git summary, actions, its pm2 processes, recent commits, remote
+  branches (newest 25, `origin/HEAD` dropped), Claude sessions with per-session resume.
+- **Runtime registry** — `DATA_DIR/inventory.json`, zod-validated, picked up without a rebuild;
+  `servers.config.ts` is now only a seed. `ServerAdapter` (`src/lib/adapter.ts`) is the seam a
+  non-pm2/non-SSH server would implement later.
+- **Wrapper protocol is now path-based**: verbs take a project *directory* (checked against a hardcoded
+  `ALLOWED_ROOTS` that excludes `/root` itself) or a pm2 *process name* (checked against the live `pm2 jlist`,
+  so all 25 processes on srvr-b are restartable, not just registered projects). Deploy still needs a generated
+  `DEPLOY_BRANCHES` table installed by hand.
+- **Live status**: open sections poll every 15 s (processes) / 30 s (projects), the project page every 15 s,
+  all paused while the tab is hidden and refreshed on unlock, plus an explicit *refresh now*. An action no
+  longer collapses an open section.
+
+Registered projects: srvr-a — `feed_apis`, `pulse_mgmt_dashboard`, `pulse_mgmt_dashboard_prod`,
+`img_eval_ai_agent`; srvr-b — `pulse_dashboard`.
+
+Deferred by decision: PR create/merge (GitHub mobile does it), and the 16 srvr-b repos the server's GitHub
+identity cannot read (not Kushal's projects).

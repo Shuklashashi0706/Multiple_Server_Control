@@ -2,7 +2,7 @@
 
 A single, phone-first web dashboard for operating several remote development servers: pm2 process status and restarts, git state, deploys, and starting/stopping persistent Claude Code Remote Control sessions.
 
-Status: design agreed, nothing built yet.
+Status: built and running at `https://srvr-a-65-109-28-34.taild1eed0.ts.net`. Phases 1–4 done (read-only status, mutations with Face ID, deploys, logs); phase 5 reshaped the UI around a server list, per-server pages and a curated project registry.
 
 ---
 
@@ -62,8 +62,8 @@ The dashboard holds an inventory and connects out over SSH using the `ssh2` npm 
 
 **Important: there is no `execFile` over SSH.** `ssh2` `exec` sends a single command *string* to the remote `sshd`, which hands it to the login shell. There is no argv array; `;` and backticks are live. Consequences:
 
-- The dashboard never sends raw shell. It sends one of twelve **verbs** (`pm2-list`, `git-status <project>`, `git-log <project>`, `git-fetch <project>`, `pm2-restart <project>`, `pm2-logs <project>`, `claude-sessions <project>`, `rc-status|rc-link|rc-stop <project>`, `rc-start <project> [new|latest|<session-id>]`, `deploy <project> <branch>`), built in exactly one module from values matched by identity against the inventory. The session id is the one value that originates on the client; it is checked against a UUID regex on both sides and against the project's transcript directory on the server. Nothing from an HTTP request is ever interpolated.
-- The server-side forced-command wrapper (`server/deploy-wrapper.sh`, section 3) is the only thing that knows the real commands. It maps verb → command from its own per-server table and denies anything else. It is mandatory, not optional; see `SETUP.md` C5.
+- The dashboard never sends raw shell. It sends a verb plus arguments that are either a project **directory** taken from the registry (never from a request), a pm2 process **name** that the wrapper checks against the live `pm2 jlist`, or a bounded literal (`new` | `latest` | a session UUID | an allowlisted branch). Nothing from an HTTP request is ever interpolated.
+- The server-side forced-command wrapper (`server/deploy-wrapper.sh`, section 3) is the only thing that knows the real commands. It enforces two limits the dashboard cannot change: directories must sit under a hardcoded `ALLOWED_ROOTS` list (which excludes `/root` itself, so `~/.ssh` and `~/.claude` are unreachable), and deployable directory+branch pairs come from a generated table that is installed by hand. It is mandatory, not optional; see `SETUP.md` C5.
 
 ### Network: Tailscale
 
@@ -75,32 +75,43 @@ Here it does three jobs:
 - The dashboard has no public URL. `tailscale serve` exposes it on `dashboard.tailnet.ts.net` with a valid HTTPS certificate, which the PWA needs for its service worker.
 - ACLs restrict the dashboard host to port 22 on the servers, and the phone to port 443 on the dashboard host, and nothing else.
 
-### Inventory
+### Inventory — a runtime registry
 
-Everything is driven by one config file, validated with a schema at startup. It is the source of truth for what exists and what is permitted.
+`DATA_DIR/inventory.json`, validated with zod, **read at runtime**: adding a server or a project needs no
+rebuild and no redeploy. `servers.config.ts` only seeds the file on first boot.
+
+Projects are the handful you actually work on, not every git repo on the box — these are shared servers and
+most directories belong to someone else. pm2 processes are *not* listed in the registry: they are discovered
+live, so the server page shows all of them and any of them can be restarted or have its logs read.
 
 ```ts
-export const servers = [
-  {
-    id: 'api-prod',
-    host: 'srv-a.tailnet.ts.net',
-    user: 'deploy',
-    env: 'production',              // drives UI treatment + passkey step-up
-    hostKeyFingerprint: 'SHA256:...',
-    projects: [
-      {
-        name: 'api',
-        dir: '/srv/api',
-        pm2: 'api',                    // restart by this name, never by numeric id
-        branches: ['main', 'staging'], // allowlist, not a text field
-        tmux: 'claude-api',            // Remote Control session name
-      },
-    ],
-  },
-];
+{
+  id: 'srv-a', label: 'srvr-a-65-109-28-34',
+  host: 'localhost', user: 'root', env: 'production',
+  publicIp: '65.109.28.34',                 // shown on the home page; cached so the list needs no network
+  hostKeyFingerprint: 'SHA256:…',
+  projects: [
+    { name: 'feed-apis', dir: '/root/home/feed_apis', deployBranches: ['testmain'] },
+  ],
+}
 ```
 
-The branch list and the pm2 name are security controls, not UI convenience.
+`deployBranches` is the one thing that is deliberately not self-service: a project is deployable only if it is
+listed here **and** `npm run wrappers` has been re-run and the wrapper reinstalled on that server.
+
+### Navigation
+
+Three levels, each costing only what its screen shows:
+
+| Screen | Cost |
+|---|---|
+| `/` — one row per server: name and public IP | registry only, no network |
+| `/s/<server>` — Processes and Projects, each collapsed | 1 SSH call on opening Processes, 2 per project on opening Projects |
+| `/s/<server>/<project>` — git, branches, commits, Claude sessions, deploy, logs | 6 calls |
+
+Open sections poll every 15–30 s while the tab is visible, pause when the phone locks, and refresh immediately
+on unlock. Every screen also has an explicit *refresh now*.
+
 
 ### Features
 

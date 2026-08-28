@@ -1,0 +1,252 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import type { ProjectDetail } from '@/lib/status';
+import type { Env } from '@/lib/policy';
+import { bytes, relativeTime, uptime } from './format';
+import { DeployPanel, DeploySheet, LogsPanel, type DeployPick } from './Sheets';
+import { ActionSheets, buildAction, useActionRunner } from './useActionRunner';
+import { PasskeyRequiredError, startDeploy, stepUp } from './client-api';
+import { useClock, usePolling } from './usePolling';
+
+const POLL_MS = 15_000;
+
+export function ProjectView({ serverId, project, env }: { serverId: string; project: string; env: Env }) {
+  const router = useRouter();
+  const [d, setD] = useState<ProjectDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [logs, setLogs] = useState<{ process: string } | null>(null);
+  const [pick, setPick] = useState<DeployPick | null>(null);
+  const [panel, setPanel] = useState<{ jobId: string; branch: string } | null>(null);
+
+  const inFlight = useRef(false);
+  const load = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setLoading(true);
+    try {
+      const r = await fetch(`/api/servers/${serverId}/${project}`, { cache: 'no-store' });
+      if (r.status === 401) { window.location.href = '/login'; return; }
+      const j = await r.json();
+      if (!r.ok) throw new Error((j as { error?: string }).error ?? `HTTP ${r.status}`);
+      setD(j as ProjectDetail);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      inFlight.current = false;
+      setLoading(false);
+    }
+  }, [serverId, project]);
+
+  useEffect(() => { void load(); }, [load]);
+  // Keep status live while the page is open and the phone is awake; refresh on unlock too.
+  usePolling(true, load, POLL_MS);
+  useClock();
+
+  const runner = useActionRunner(load);
+
+  const act = (verb: 'rc-start' | 'rc-stop' | 'rc-link' | 'git-fetch', title: string, arg?: string) =>
+    runner.setPending(buildAction({ verb, server: serverId, target: project, arg, env, title }));
+
+  const deployNow = useCallback(async (branch: string) => {
+    if (!pick) return;
+    runner.setBusy(true);
+    try {
+      const token = await stepUp({ verb: 'deploy', server: serverId, target: project, arg: branch });
+      const { jobId } = await startDeploy(serverId, project, branch, token);
+      setPick(null);
+      setPanel({ jobId, branch });
+      void load();
+    } catch (e) {
+      if (e instanceof PasskeyRequiredError) { setPick(null); router.push('/settings/passkey'); return; }
+      const msg = e instanceof Error ? e.message : String(e);
+      runner.say('err', /abort|cancel|NotAllowed/i.test(msg) ? 'Face ID cancelled.' : msg);
+    } finally {
+      runner.setBusy(false);
+    }
+  }, [pick, serverId, project, load, router, runner]);
+
+  if (loading && !d) return <p className="muted">Loading…</p>;
+  if (error && !d) return <div className="unreach">{error}</div>;
+  if (!d) return null;
+
+  const running = d.rc === 'running';
+  const g = d.git;
+
+  return (
+    <div className="stack">
+      <div className="summary">
+        <div className="summary-row">
+          <span className="mono">
+            {g ? (g.detached ? 'detached' : g.branch ?? '?') : '—'}
+            {g && g.ahead > 0 && <span className="ok-text"> ↑{g.ahead}</span>}
+            {g && g.behind > 0 && <span className="warn-text"> ↓{g.behind}</span>}
+            {g && g.dirty > 0 && <span className="warn-text"> ±{g.dirty} uncommitted</span>}
+          </span>
+          {g && (g.ahead > 0 || g.behind > 0) && (
+            <span className="muted small">
+              {g.behind > 0 && `${g.behind} commit${g.behind === 1 ? '' : 's'} behind ${g.upstream ?? 'origin'}`}
+              {g.behind > 0 && g.ahead > 0 && ', '}
+              {g.ahead > 0 && `${g.ahead} ahead`}
+            </span>
+          )}
+          <span className={`rc rc-${d.rc}`}>
+            <span className={`dot ${running ? 'ok' : d.rc === 'stopped' ? 'idle' : 'bad'}`} aria-hidden="true" />
+            Claude {d.rc}
+          </span>
+        </div>
+
+        <div className="actions">
+          {running ? (
+            <>
+              <button type="button" className="btn btn-sm btn-accent" disabled={runner.busy} onClick={() => act('rc-link', `Show Claude link · ${project}`)}>Link</button>
+              <button type="button" className="btn btn-sm" disabled={runner.busy} onClick={() => act('rc-stop', `Stop Claude · ${project}`)}>Stop</button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="btn btn-sm btn-accent" disabled={runner.busy} onClick={() => act('rc-start', `Start Claude · ${project}`, 'new')}>New session</button>
+              <button type="button" className="btn btn-sm" disabled={runner.busy || d.sessions.length === 0} onClick={() => act('rc-start', `Resume latest · ${project}`, 'latest')}>Resume latest</button>
+            </>
+          )}
+          <button type="button" className="btn btn-sm" disabled={runner.busy} onClick={() => act('git-fetch', `git fetch · ${project}`)}>Fetch</button>
+          {d.deploying ? (
+            <button type="button" className="btn btn-sm btn-deploying" onClick={() => setPanel({ jobId: d.deploying!.jobId, branch: d.deploying!.branch })}>
+              <span className="dot warn" aria-hidden="true" /> Deploying {d.deploying.branch} · view
+            </button>
+          ) : d.deployBranches.length > 0 ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={runner.busy}
+              onClick={() => setPick({ server: serverId, project, env, branches: d.deployBranches, current: g?.branch ?? null })}
+            >
+              Deploy
+            </button>
+          ) : null}
+        </div>
+        {d.deployBranches.length === 0 && (
+          <p className="muted small">
+            Not deployable: add <code>deployBranches</code> for this project and reinstall the server&apos;s wrapper.
+          </p>
+        )}
+      </div>
+
+      {d.processes.length > 0 && (
+        <section>
+          <h2 className="section-h">Processes</h2>
+          <ul className="procs">
+            {d.processes.map((p) => (
+              <li key={p.id} className="proc">
+                <span className={`dot ${p.status === 'online' ? 'ok' : 'bad'}`} aria-hidden="true" />
+                <span className="proc-name">{p.name}<span className="muted mono"> #{p.id}</span></span>
+                <span className="proc-meta mono">
+                  {p.status === 'online' ? uptime(p.uptimeMs) : p.status}
+                  <span className="sep">·</span>{bytes(p.memoryBytes)}
+                </span>
+                <span className="proc-actions">
+                  <button type="button" className="btn btn-sm" onClick={() => setLogs({ process: p.name })}>Logs</button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={runner.busy}
+                    onClick={() => runner.setPending(buildAction({ verb: 'pm2-restart', server: serverId, target: p.name, env, title: `Restart ${p.name}` }))}
+                  >
+                    Restart
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {d.commits.length > 0 && (
+        <section>
+          <h2 className="section-h">Recent commits</h2>
+          <ol className="commits">
+            {d.commits.map((c) => (
+              <li key={c.sha}>
+                <span className="mono muted">{c.short}</span>
+                <span className="commit-subject">{c.subject}</span>
+                <span className="muted small">{relativeTime(c.at)}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
+      <details className="panel">
+        <summary><span className="panel-title">Branches</span><span className="muted"> ({d.branches.length})</span></summary>
+        <div className="panel-body">
+          {d.branches.length === 0 ? (
+            <p className="muted small">No remote branches — or the remote could not be read.</p>
+          ) : (
+            <ul className="branch-list">
+              {d.branches.map((b) => (
+                <li key={b.name} className={b.current ? 'branch-current' : ''}>
+                  <span className="mono">{b.name}{b.current && <span className="muted"> · checked out</span>}</span>
+                  <span className="muted small">{b.subject}</span>
+                  <span className="muted small mono">{relativeTime(b.at)} · {b.author}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </details>
+
+      <details className="panel">
+        <summary><span className="panel-title">Claude sessions</span><span className="muted"> ({d.sessions.length})</span></summary>
+        <div className="panel-body">
+          {d.sessions.length === 0 ? (
+            <p className="muted small">No sessions for this project yet.</p>
+          ) : (
+            <ul className="session-list">
+              {d.sessions.map((s) => (
+                <li key={s.id} className="session">
+                  <div className="session-main">
+                    <div className="session-title">{s.title}</div>
+                    <div className="muted small mono">
+                      {relativeTime(s.lastAt)}
+                      {s.gitBranch && <><span className="sep">·</span>{s.gitBranch}</>}
+                      <span className="sep">·</span>{s.turns} turns
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={runner.busy || running}
+                    title={running ? 'Stop the running session first' : 'Resume this session with Remote Control'}
+                    onClick={() => act('rc-start', `Resume session · ${project}`, s.id)}
+                  >
+                    Resume
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </details>
+
+      {d.errors.length > 0 && (
+        <ul className="errors">
+          {d.errors.map((e, i) => <li key={i} className="small">{e}</li>)}
+        </ul>
+      )}
+
+      <p className="muted small freshness">
+        updated {relativeTime(d.fetchedAt)}
+        {loading && ' · refreshing…'}
+        {' · '}
+        <button type="button" className="linkish" onClick={() => void load()} disabled={loading}>refresh now</button>
+      </p>
+
+      {logs && <LogsPanel server={serverId} process={logs.process} onClose={() => setLogs(null)} />}
+      {pick && <DeploySheet pick={pick} busy={runner.busy} onCancel={() => setPick(null)} onConfirm={deployNow} />}
+      {panel && <DeployPanel jobId={panel.jobId} project={project} branch={panel.branch} onClose={() => { setPanel(null); void load(); }} />}
+      <ActionSheets runner={runner} />
+    </div>
+  );
+}

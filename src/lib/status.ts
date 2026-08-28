@@ -1,44 +1,68 @@
-import { inventory, type Project, type Server } from './inventory';
-import { cmd } from './protocol';
-import { getTransport, TransportError } from './ssh';
-import { parsePm2List, type Pm2Process } from './parse/pm2';
-import { parseGitLog, parsePorcelainV2, type Commit, type GitStatus } from './parse/git';
-import { parseClaudeSessions, type ClaudeSession } from './parse/sessions';
+// Three levels of status, each costing only what its screen shows.
+//   serverRows()          — home page. Registry only, no network at all.
+//   serverProcesses(id)   — one SSH call, when you expand Processes.
+//   serverProjects(id)    — two SSH calls per registered project, when you expand Projects.
+//   projectDetail(id, p)  — git, branches, commits, Claude sessions for one project page.
+
+import { adapterFor, type RcState } from './adapter';
 import { activeDeploys } from './deploys';
+import { getProject, getServer, serverLabel, servers, type Server } from './inventory';
+import type { Commit, GitStatus } from './parse/git';
+import type { Branch } from './parse/branches';
+import type { ClaudeSession } from './parse/sessions';
+import type { Pm2Process } from './parse/pm2';
+import { TransportError } from './ssh';
 
-export type RcState = 'running' | 'stopped' | 'unknown';
-
-export interface ProjectStatus {
-  name: string;
-  dir: string;
-  pm2: string;
-  branches: string[];
-  git: GitStatus | null;
-  commits: Commit[];
-  rc: RcState;
-  sessions: ClaudeSession[];
-  errors: string[];
-  /** Set while a deploy is running; never cached (attached on every read). */
-  deploying: { jobId: string; branch: string; startedAt: string } | null;
+export interface ServerRow {
+  id: string;
+  label: string;
+  publicIp: string | null;
+  env: Server['env'];
+  projectCount: number;
 }
 
-export interface ServerStatus {
-  id: string;
-  host: string;
-  env: Server['env'];
+export interface ProcessList {
   reachable: boolean;
   error: string | null;
   processes: Pm2Process[];
-  projects: ProjectStatus[];
   fetchedAt: string;
 }
 
-export interface StatusSnapshot {
-  servers: ServerStatus[];
-  generatedAt: string;
+export interface ProjectSummary {
+  name: string;
+  dir: string;
+  branch: string | null;
+  ahead: number;
+  behind: number;
+  dirty: number;
+  rc: RcState;
+  deployable: boolean;
+  deploying: { jobId: string; branch: string; startedAt: string } | null;
+  error: string | null;
 }
 
-const DEFAULT_MAX_AGE_MS = 10_000;
+export interface ProjectList {
+  projects: ProjectSummary[];
+  fetchedAt: string;
+}
+
+export interface ProjectDetail {
+  server: string;
+  serverLabel: string;
+  env: Server['env'];
+  name: string;
+  dir: string;
+  git: GitStatus | null;
+  commits: Commit[];
+  branches: Branch[];
+  sessions: ClaudeSession[];
+  rc: RcState;
+  deployBranches: string[];
+  deploying: { jobId: string; branch: string; startedAt: string } | null;
+  processes: Pm2Process[];
+  errors: string[];
+  fetchedAt: string;
+}
 
 function describe(e: unknown): string {
   if (e instanceof TransportError) return e.message;
@@ -46,19 +70,76 @@ function describe(e: unknown): string {
   return String(e);
 }
 
-async function projectStatus(server: Server, p: Project): Promise<ProjectStatus> {
-  const t = getTransport();
-  const run = <T,>(c: ReturnType<typeof cmd.gitStatus>, parse: (s: string) => T) =>
-    t.exec(server, c).then((r) => {
-      if (r.code !== 0) throw new Error(`${c.verb} exited ${r.code}: ${r.stderr.trim() || r.stdout.trim()}`);
-      return parse(r.stdout);
-    });
+/** Home page. Pure registry read — no SSH, nothing that can hang. */
+export function serverRows(): ServerRow[] {
+  return servers().map((s) => ({
+    id: s.id,
+    label: serverLabel(s),
+    publicIp: s.publicIp ?? null,
+    env: s.env,
+    projectCount: s.projects.length,
+  }));
+}
 
-  const [git, commits, rc, sessions] = await Promise.allSettled([
-    run(cmd.gitStatus(server, p.name), parsePorcelainV2),
-    run(cmd.gitLog(server, p.name), parseGitLog),
-    run(cmd.rcStatus(server, p.name), (s): RcState => (s.trim() === 'running' ? 'running' : s.trim() === 'stopped' ? 'stopped' : 'unknown')),
-    run(cmd.claudeSessions(server, p.name), parseClaudeSessions),
+const MAX_AGE_MS = 10_000;
+const procCache = new Map<string, { at: number; data: ProcessList }>();
+
+export async function serverProcesses(id: string, opts: { maxAgeMs?: number } = {}): Promise<ProcessList | null> {
+  const server = getServer(id);
+  if (!server) return null;
+  const hit = procCache.get(id);
+  if (hit && Date.now() - hit.at < (opts.maxAgeMs ?? MAX_AGE_MS)) return hit.data;
+  let data: ProcessList;
+  try {
+    const processes = await adapterFor(server).listProcesses();
+    data = { reachable: true, error: null, processes, fetchedAt: new Date().toISOString() };
+  } catch (e) {
+    data = { reachable: false, error: describe(e), processes: [], fetchedAt: new Date().toISOString() };
+  }
+  procCache.set(id, { at: Date.now(), data });
+  return data;
+}
+
+export async function serverProjects(id: string): Promise<ProjectList | null> {
+  const server = getServer(id);
+  if (!server) return null;
+  const a = adapterFor(server);
+  const active = activeDeploys();
+  const projects = await Promise.all(
+    server.projects.map(async (p): Promise<ProjectSummary> => {
+      const [git, rc] = await Promise.allSettled([a.gitStatus(p.name), a.rcStatus(p.name)]);
+      const errors: string[] = [];
+      const g = git.status === 'fulfilled' ? git.value : (errors.push(describe(git.reason)), null);
+      const r: RcState = rc.status === 'fulfilled' ? rc.value : (errors.push(describe(rc.reason)), 'unknown');
+      return {
+        name: p.name,
+        dir: p.dir,
+        branch: g?.detached ? null : g?.branch ?? null,
+        ahead: g?.ahead ?? 0,
+        behind: g?.behind ?? 0,
+        dirty: g?.dirty ?? 0,
+        rc: r,
+        deployable: p.deployBranches.length > 0,
+        deploying: active[`${server.id}/${p.name}`] ?? null,
+        error: errors[0] ?? null,
+      };
+    }),
+  );
+  return { projects, fetchedAt: new Date().toISOString() };
+}
+
+export async function projectDetail(serverId: string, projectName: string): Promise<ProjectDetail | null> {
+  const server = getServer(serverId);
+  const project = server && getProject(server, projectName);
+  if (!server || !project) return null;
+  const a = adapterFor(server);
+
+  const [git, commits, sessions, rc, processes] = await Promise.allSettled([
+    a.gitStatus(project.name),
+    a.gitLog(project.name),
+    a.claudeSessions(project.name),
+    a.rcStatus(project.name),
+    a.listProcesses(),
   ]);
 
   const errors: string[] = [];
@@ -68,65 +149,38 @@ async function projectStatus(server: Server, p: Project): Promise<ProjectStatus>
     return fallback;
   };
 
-  return {
-    name: p.name,
-    dir: p.dir,
-    pm2: p.pm2,
-    branches: p.branches,
-    git: pick(git, null),
-    commits: pick(commits, []),
-    rc: pick(rc, 'unknown'),
-    sessions: pick(sessions, []),
-    errors,
-    deploying: null,
-  };
-}
-
-/** Overlay live deploy state onto a (possibly cached) snapshot. */
-function withDeploys(data: StatusSnapshot): StatusSnapshot {
-  const active = activeDeploys();
-  return {
-    ...data,
-    servers: data.servers.map((s) => ({
-      ...s,
-      projects: s.projects.map((p) => ({ ...p, deploying: active[`${s.id}/${p.name}`] ?? null })),
-    })),
-  };
-}
-
-async function serverStatus(server: Server): Promise<ServerStatus> {
-  const base = { id: server.id, host: server.host, env: server.env, fetchedAt: new Date().toISOString() };
-  const t = getTransport();
-  let processes: Pm2Process[];
+  const g = pick(git, null as GitStatus | null);
+  // Branches need the current branch in order to mark it, so this one runs after git-status.
+  let branches: Branch[] = [];
   try {
-    const r = await t.exec(server, cmd.pm2List(server));
-    if (r.code !== 0) throw new Error(`pm2-list exited ${r.code}: ${r.stderr.trim()}`);
-    processes = parsePm2List(r.stdout);
+    branches = await a.gitBranches(project.name, g?.branch ?? null);
   } catch (e) {
-    // If the first call can't get through, don't hammer the box with four more per project.
-    return { ...base, reachable: false, error: describe(e), processes: [], projects: [] };
+    errors.push(describe(e));
   }
-  const projects = await Promise.all(server.projects.map((p) => projectStatus(server, p)));
-  return { ...base, reachable: true, error: null, processes, projects };
+
+  const all = pick(processes, [] as Pm2Process[]);
+  const mine = all.filter((p) => p.cwd === project.dir || (p.cwd ?? '').startsWith(`${project.dir}/`));
+
+  return {
+    server: server.id,
+    serverLabel: serverLabel(server),
+    env: server.env,
+    name: project.name,
+    dir: project.dir,
+    git: g,
+    commits: pick(commits, []),
+    branches,
+    sessions: pick(sessions, []),
+    rc: pick(rc, 'unknown' as RcState),
+    deployBranches: project.deployBranches,
+    deploying: activeDeploys()[`${server.id}/${project.name}`] ?? null,
+    processes: mine,
+    errors,
+    fetchedAt: new Date().toISOString(),
+  };
 }
 
-let cache: { at: number; data: StatusSnapshot } | null = null;
-let inflight: Promise<StatusSnapshot> | null = null;
-
-/** Status of every server, fanned out in parallel, cached briefly, single-flight. */
-export async function getStatus(opts: { maxAgeMs?: number } = {}): Promise<StatusSnapshot> {
-  const maxAge = opts.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
-  if (cache && Date.now() - cache.at < maxAge) return withDeploys(cache.data);
-  if (inflight) return withDeploys(await inflight);
-  inflight = (async () => {
-    try {
-      const servers = await Promise.all(inventory().map(serverStatus));
-      const data: StatusSnapshot = { servers, generatedAt: new Date().toISOString() };
-      cache = { at: Date.now(), data };
-      return data;
-    } finally {
-      inflight = null;
-    }
-  })();
-  return withDeploys(await inflight);
+/** Test hook. */
+export function _clearStatusCache(): void {
+  procCache.clear();
 }

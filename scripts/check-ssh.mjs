@@ -1,11 +1,15 @@
-// Diagnostic: connect to every server in servers.config.ts with the dashboard key, verify the pinned
+// Diagnostic: connect to every server in the registry with the dashboard key, verify the pinned
 // host fingerprint, and run `pm2-list` through the wrapper. Run on the dashboard host:
-//   SSH_KEY_PATH=/root/.ssh/dashboard_deploy node scripts/check-ssh.mjs
+//   SSH_KEY_PATH=/root/.ssh/dashboard_deploy DATA_DIR=/root/server-control/data node scripts/check-ssh.mjs
 import { Client } from 'ssh2';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
-const { servers } = await import('../servers.config.ts');
+const registryFile = join(process.env.DATA_DIR || 'data', 'inventory.json');
+const servers = existsSync(registryFile)
+  ? JSON.parse(readFileSync(registryFile, 'utf8')).servers
+  : (await import('../servers.config.ts')).seed.servers;
 const keyPath = process.env.SSH_KEY_PATH;
 if (!keyPath) { console.error('SSH_KEY_PATH is not set'); process.exit(2); }
 const privateKey = readFileSync(keyPath);
@@ -23,8 +27,9 @@ function check(s) {
         let out = '';
         stream.on('data', (d) => { out += d; });
         stream.on('close', (code) => {
-          const apps = (out.match(/"pm_id"/g) || []).length / 2; // pm_id appears twice per app
-          done(code === 0 ? `OK  fingerprint matches, ${apps} pm2 apps` : `wrapper exit ${code}: ${out.slice(0, 80)}`);
+          let apps = '?';
+          try { apps = JSON.parse(out.slice(out.search(/\[\s*[{\]]/))).length; } catch { /* not JSON */ }
+          done(code === 0 ? `OK  fingerprint matches, ${apps} pm2 apps, ${s.projects.length} projects` : `wrapper exit ${code}: ${out.slice(0, 80)}`);
         });
       });
     });

@@ -13,12 +13,13 @@ const ids = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 const actionSchema = z.object({
   verb: z.enum(['pm2-restart', 'git-fetch', 'rc-start', 'rc-stop', 'rc-link', 'deploy', 'passkey-register']),
   server: ids.optional(),
-  project: ids.optional(),
+  // A project name, or a pm2 process name for pm2 verbs.
+  target: z.string().regex(/^[A-Za-z0-9_.-]{1,64}$/).optional(),
   arg: z.string().regex(/^(new|latest|[A-Za-z0-9._\/-]{1,128})$/).optional(),
 }).refine((a) => a.arg === undefined || a.verb !== 'rc-start' || a.arg === 'new' || a.arg === 'latest' || UUID_RE.test(a.arg), 'bad session id');
 
 function toAction(a: z.infer<typeof actionSchema>): StepUpAction {
-  return { verb: a.verb, server: a.server, project: a.project, arg: a.arg };
+  return { verb: a.verb, server: a.server, target: a.target, arg: a.arg };
 }
 
 /** GET ?verb=…&server=…&project=…&arg=… → WebAuthn request options bound to that action. */
@@ -55,10 +56,10 @@ export async function POST(req: Request) {
     const bound = await finishAuthentication(g.user.email, body.response as never);
     if (JSON.stringify(bound) !== JSON.stringify(requested)) return jsonError(400, 'action mismatch');
     const token = mintStepUp(g.user.email, bound);
-    await audit({ email: g.user.email, verb: 'step-up', server: bound.server, project: bound.project, arg: bound.arg, ok: true, detail: `for ${bound.verb}` });
+    await audit({ email: g.user.email, verb: 'step-up', server: bound.server, project: bound.target, arg: bound.arg, ok: true, detail: `for ${bound.verb}` });
     return NextResponse.json({ token }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
-    await audit({ email: g.user.email, verb: 'step-up', server: requested.server, project: requested.project, ok: false, detail: (e as Error).message.slice(0, 120) });
+    await audit({ email: g.user.email, verb: 'step-up', server: requested.server, project: requested.target, ok: false, detail: (e as Error).message.slice(0, 120) });
     return jsonError(401, e instanceof Error ? e.message : 'Face ID failed');
   }
 }

@@ -153,7 +153,9 @@ nano /usr/local/bin/deploy-wrapper     # edit the four inventory lines at the to
 node /usr/local/bin/claude-sessions.mjs /srv/api   # sanity check: JSON list of that project's sessions
 ```
 
-Verbs the wrapper accepts: `pm2-list`, `git-status`, `git-log`, `git-fetch`, `pm2-restart`, `pm2-logs`, `pm2-tail`, `claude-sessions`, `rc-status`, `rc-start [new|latest|<session-id>]`, `rc-link`, `rc-stop`, `deploy <branch>` — each with a `<project>` that must be a key in the wrapper's table. Regenerate per-server copies with `npm run wrappers` whenever `servers.config.ts` or the template changes, then reinstall.
+Verbs the wrapper accepts: `host-info`, `pm2-list`, `pm2-restart <process>`, `pm2-logs <process>`, `pm2-tail <process>`, `git-status <dir>`, `git-log <dir>`, `git-branches <dir>`, `git-fetch <dir>`, `claude-sessions <dir>`, `rc-status|rc-link|rc-stop <dir>`, `rc-start <dir> [new|latest|<session-id>]`, `deploy-branches <dir>`, `deploy <dir> <branch>`.
+
+Two independent limits, neither of which the dashboard can change: `<dir>` must sit under the wrapper's hardcoded `ALLOWED_ROOTS` (`/root/home`, `/root/dashboards`, `/root/projects`, `/srv`, `/opt`, `/home` — note this excludes `/root` itself, so `~/.ssh` and `~/.claude` are unreachable), and `<process>` must appear in the live `pm2 jlist`. `deploy` additionally requires the directory and branch to be in the generated `DEPLOY_BRANCHES` table — regenerate with `npm run wrappers` and reinstall by hand, so a project can never become deployable from the phone.
 
 **C6. Authorize the dashboard key** (key is generated in D1 — come back here after that):
 
@@ -224,6 +226,10 @@ Tailscale on, so `npm run dev` on the laptop can SSH to the servers directly (th
 - [x] C3 Claude Code logged in on both (2.1.247 via nvm on srvr-a, 2.1.241 on srvr-b); all 29 project dirs trusted; `remote-control`, `--continue` and `--resume … --remote-control` verified through the wrapper 2026-08-27
 - [x] C5–C8 wrappers generated from `servers.config.ts` (`npm run wrappers`) and installed on both; key authorized (append-only, backups at `~/.ssh/authorized_keys.bak-dashboard`); fingerprints in `servers.config.ts`; `whoami`, unknown project, bad branch and bad session id all denied
 - [x] D1 key `/root/.ssh/dashboard_deploy` on srvr-a; srvr-a → srvr-b over the tailnet verified
-- [x] D1–D3 done 2026-08-27: app at `/root/server-control` on srvr-a, built with node 24 (nvm), `pm2 start ecosystem.config.cjs` (bound to 127.0.0.1:3000), `tailscale serve` → `https://srvr-a-65-109-28-34.taild1eed0.ts.net`. Updating: re-upload the source (`tar --exclude=node_modules --exclude=.next --exclude=.git --exclude=.env.local -czf - . | ssh root@srvr-a-65-109-28-34 'tar -xzf - -C /root/server-control'`), then on the server `cd /root/server-control && . ~/.nvm/nvm.sh && npm ci && npm run build && pm2 restart dashboard`.
+- [x] D1–D3 done 2026-08-27: app at `/root/server-control` on srvr-a, built with node 24 (nvm), `pm2 start ecosystem.config.cjs` (bound to 127.0.0.1:3000), `tailscale serve` → `https://srvr-a-65-109-28-34.taild1eed0.ts.net`. Updating (from the repo root on the laptop) — the `rm -rf` matters: tar never deletes files that were removed in the new version, and a stale route breaks the build:
+
+```bash
+tar --force-local --exclude=node_modules --exclude=.next --exclude=.git --exclude=.env.local --exclude=data \n  -czf - . | ssh root@srvr-a-65-109-28-34 '. ~/.nvm/nvm.sh; cd /root/server-control \n  && rm -rf src public scripts server test && tar -xzf - -C /root/server-control \n  && npm ci && npm run build && pm2 restart dashboard'
+```
 - [ ] D4 installed on the iPhone home screen, passkey registered
 - [ ] Inventory sent to me: hostnames, which is production, per project dir / pm2 name / branches

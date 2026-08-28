@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { loadInventory } from '@/lib/inventory';
+import { parseRegistry } from '@/lib/inventory';
 
 let dir: string;
 beforeAll(() => {
@@ -13,10 +13,13 @@ beforeAll(() => {
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const FP = 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
-const [srv] = loadInventory([{
-  id: 'srv-t', host: 'h', user: 'u', env: 'staging', hostKeyFingerprint: FP,
-  projects: [{ name: 'api', dir: '/srv/api', pm2: 'api', branches: ['main', 'dev'], tmux: 'claude-api' }],
-}]);
+const [srv] = parseRegistry({
+  version: 1,
+  servers: [{
+    id: 'srv-t', host: 'h', user: 'u', env: 'staging', hostKeyFingerprint: FP,
+    projects: [{ name: 'api', dir: '/root/home/api', deployBranches: ['main', 'dev'] }],
+  }],
+}).servers;
 if (!srv) throw new Error('fixture');
 
 function waitDone(subscribe: (id: string, cb: (e: { type: string }) => void) => () => void, id: string): Promise<unknown> {
@@ -38,7 +41,7 @@ describe('deploy jobs', () => {
     off();
     expect(done).toMatchObject({ status: 'succeeded', exitCode: 0 });
     expect(job.lines.length).toBeGreaterThan(5);
-    expect(job.lines[0]).toContain('deploy api @ main');
+    expect(job.lines.some((l) => l.includes('code-only deploy'))).toBe(true);
     expect(seen.length).toBeGreaterThan(0);
     expect(d.activeDeploys()['srv-t/api']).toBeUndefined();
 

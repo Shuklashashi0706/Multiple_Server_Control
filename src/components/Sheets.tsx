@@ -2,16 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { Env } from '@/lib/policy';
+import { HDR } from './client-api';
 
-export interface UIAction {
-  verb: 'pm2-restart' | 'git-fetch' | 'rc-start' | 'rc-stop' | 'rc-link';
-  server: string;
-  project: string;
-  arg?: string;
+interface SheetActionLike {
+  verb: string;
+  target: string;
   env: Env;
-  title: string; // "Restart api"
-  detail: string; // "on srv-a · production"
-  stepUp: boolean;
+  title: string;
+  detail: string;
 }
 
 function Sheet({ children, onClose, label }: { children: React.ReactNode; onClose: () => void; label: string }) {
@@ -30,7 +28,7 @@ function Sheet({ children, onClose, label }: { children: React.ReactNode; onClos
   );
 }
 
-export function ConfirmSheet({ action, busy, onCancel, onConfirm }: { action: UIAction; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
+export function ConfirmSheet({ action, stepUp, busy, onCancel, onConfirm }: { action: SheetActionLike; stepUp: boolean; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
   return (
     <Sheet onClose={busy ? () => {} : onCancel} label={action.title}>
       <h2 className="sheet-title">{action.title}</h2>
@@ -42,7 +40,7 @@ export function ConfirmSheet({ action, busy, onCancel, onConfirm }: { action: UI
       <div className="sheet-actions">
         <button type="button" className="btn" onClick={onCancel} disabled={busy}>Cancel</button>
         <button type="button" className={`btn btn-primary ${action.env === 'production' ? 'btn-prod' : ''}`} onClick={onConfirm} disabled={busy}>
-          {busy ? 'Working…' : action.stepUp ? 'Confirm with Face ID' : 'Confirm'}
+          {busy ? 'Working…' : stepUp ? 'Confirm with Face ID' : 'Confirm'}
         </button>
       </div>
     </Sheet>
@@ -57,7 +55,7 @@ export function LinkSheet({ link, project, onClose }: { link: string; project: s
       <h2 className="sheet-title">Claude is ready · {project}</h2>
       <p className="muted small">
         {isEnv
-          ? 'This link opens the project in the Claude app, where you start a new session in that directory.'
+          ? 'This link opens the project in the Claude app, where you start a session in that directory.'
           : 'This link opens the resumed session in the Claude app.'}
         {' '}Treat it like a password: it gives an agent shell access on the server.
       </p>
@@ -102,7 +100,7 @@ export function DeploySheet({ pick, busy, onCancel, onConfirm }: { pick: DeployP
           </label>
         ))}
       </div>
-      <p className="muted small">Runs the repo's <code>deploy.sh</code> if it has one; otherwise fetch → checkout → pull → pm2 restart, with no install or build.</p>
+      <p className="muted small">Runs the repo&apos;s <code>deploy.sh</code> if it has one; otherwise fetch → checkout → pull → pm2 restart, with no install or build.</p>
       <div className="sheet-actions">
         <button type="button" className="btn" onClick={onCancel} disabled={busy}>Cancel</button>
         <button type="button" className={`btn btn-primary ${pick.env === 'production' ? 'btn-prod' : ''}`} onClick={() => onConfirm(branch)} disabled={busy || !branch}>
@@ -174,7 +172,8 @@ export function DeployPanel({ jobId, project, branch, onClose }: { jobId: string
 
 const MAX_CLIENT_LINES = 2000;
 
-export function LogsPanel({ server, project, onClose }: { server: string; project: string; onClose: () => void }) {
+/** Logs for one pm2 process: snapshot, then an optional live tail. Secrets are masked server-side. */
+export function LogsPanel({ server, process, onClose }: { server: string; process: string; onClose: () => void }) {
   const [lines, setLines] = useState<string[]>([]);
   const [redacted, setRedacted] = useState(0);
   const [truncated, setTruncated] = useState(false);
@@ -189,7 +188,7 @@ export function LogsPanel({ server, project, onClose }: { server: string; projec
     setLoading(true);
     setError(null);
     try {
-      const r = await fetch(`/api/logs?server=${server}&project=${project}`, { cache: 'no-store' });
+      const r = await fetch(`/api/logs?server=${encodeURIComponent(server)}&process=${encodeURIComponent(process)}`, { headers: HDR, cache: 'no-store' });
       const j = (await r.json()) as { lines?: string[]; redacted?: number; truncated?: boolean; error?: string };
       if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
       setLines(j.lines ?? []);
@@ -203,11 +202,11 @@ export function LogsPanel({ server, project, onClose }: { server: string; projec
     }
   };
 
-  useEffect(() => { void load(); }, [server, project]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void load(); }, [server, process]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!live) { setLiveState('off'); return; }
-    const es = new EventSource(`/api/logs/tail?server=${server}&project=${project}`);
+    const es = new EventSource(`/api/logs/tail?server=${encodeURIComponent(server)}&process=${encodeURIComponent(process)}`);
     setLiveState('on');
     es.addEventListener('line', (e) => {
       const { text } = JSON.parse((e as MessageEvent).data) as { text: string };
@@ -219,17 +218,17 @@ export function LogsPanel({ server, project, onClose }: { server: string; projec
       if (d) { try { setError((JSON.parse(d) as { message: string }).message); } catch { /* not ours */ } }
     });
     return () => es.close();
-  }, [live, server, project]);
+  }, [live, server, process]);
 
   useEffect(() => {
     if (stick.current && box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [lines]);
 
   return (
-    <Sheet onClose={onClose} label={`Logs ${project}`}>
+    <Sheet onClose={onClose} label={`Logs ${process}`}>
       <div className="deploy-head">
         <div>
-          <h2 className="sheet-title">Logs · {project}</h2>
+          <h2 className="sheet-title">Logs · {process}</h2>
           <div className="small muted">
             {loading ? 'loading…' : `${lines.length} lines`}
             {redacted > 0 && ` · ${redacted} secret${redacted === 1 ? '' : 's'} masked`}

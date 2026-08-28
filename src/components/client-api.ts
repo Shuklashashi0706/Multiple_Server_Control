@@ -1,6 +1,6 @@
 'use client';
 
-// Browser-side helpers: the CSRF header, the Face ID step-up flow, passkey registration.
+// Browser-side helpers: the CSRF header, the Face ID step-up flow, passkey registration, actions.
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { CSRF_HEADER, CSRF_VALUE, type StepUpVerb } from '@/lib/policy';
 
@@ -9,7 +9,8 @@ export const HDR: Record<string, string> = { [CSRF_HEADER]: CSRF_VALUE };
 export interface ClientAction {
   verb: StepUpVerb;
   server?: string;
-  project?: string;
+  /** A project name, or a pm2 process name for pm2 verbs. */
+  target?: string;
   arg?: string;
 }
 
@@ -71,14 +72,33 @@ export interface ActionResponse {
   ok: boolean;
   verb: string;
   server: string;
-  project: string;
+  target: string;
   output?: string;
   link?: string;
   error?: string;
   ms: number;
 }
 
-/** Start a deploy; `token` must come from stepUp({ verb: 'deploy', server, project, arg: branch }). */
+/** The API takes `process` for pm2 verbs and `project` for the rest; the UI only knows "target". */
+function actionBody(a: ClientAction): Record<string, string> {
+  const base: Record<string, string> = { verb: a.verb, server: a.server ?? '' };
+  if (a.verb === 'pm2-restart') base.process = a.target ?? '';
+  else base.project = a.target ?? '';
+  if (a.arg !== undefined) base.arg = a.arg;
+  return base;
+}
+
+export async function performAction(action: ClientAction, token?: string): Promise<ActionResponse> {
+  const h: Record<string, string> = { ...HDR, 'content-type': 'application/json' };
+  if (token) h['x-step-up'] = token;
+  const r = await fetch('/api/action', { method: 'POST', headers: h, body: JSON.stringify(actionBody(action)) });
+  const j = (await r.json()) as Partial<ActionResponse> & { error?: string };
+  // Policy failures (401/403/400) carry only { error }; wrapper failures carry a full result with ok:false.
+  if (!r.ok && typeof j.verb !== 'string') throw new Error(j.error ?? `HTTP ${r.status}`);
+  return j as ActionResponse;
+}
+
+/** Start a deploy; `token` must come from stepUp({ verb: 'deploy', server, target: project, arg: branch }). */
 export async function startDeploy(server: string, project: string, branch: string, token: string): Promise<{ jobId: string }> {
   const r = await fetch('/api/deploy', {
     method: 'POST',
@@ -89,14 +109,4 @@ export async function startDeploy(server: string, project: string, branch: strin
   if (r.status === 409 && j.jobId) return { jobId: j.jobId }; // already running: just watch it
   if (!r.ok || !j.jobId) throw new Error(j.error ?? `HTTP ${r.status}`);
   return { jobId: j.jobId };
-}
-
-export async function performAction(action: ClientAction, token?: string): Promise<ActionResponse> {
-  const h: Record<string, string> = { ...HDR, 'content-type': 'application/json' };
-  if (token) h['x-step-up'] = token;
-  const r = await fetch('/api/action', { method: 'POST', headers: h, body: JSON.stringify(action) });
-  const j = (await r.json()) as Partial<ActionResponse> & { error?: string };
-  // Policy failures (401/403/400) carry only { error }; wrapper failures carry a full result with ok:false.
-  if (!r.ok && typeof j.verb !== 'string') throw new Error(j.error ?? `HTTP ${r.status}`);
-  return j as ActionResponse;
 }

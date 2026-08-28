@@ -6,14 +6,14 @@ import { parseClaudeSessions } from '@/lib/parse/sessions';
 describe('parsePm2List', () => {
   const now = 1_700_000_000_000;
   const jlist = JSON.stringify([
-    { pid: 123, name: 'api', pm_id: 0, pm2_env: { status: 'online', pm_uptime: now - 5_000, restart_time: 2, version: '1.0.0' }, monit: { memory: 50_000_000, cpu: 1.5 } },
+    { pid: 123, name: 'api', pm_id: 0, pm2_env: { status: 'online', pm_uptime: now - 5_000, restart_time: 2, version: '1.0.0', pm_cwd: '/root/home/api' }, monit: { memory: 50_000_000, cpu: 1.5 } },
     { pid: 0, name: 'worker', pm_id: 1, pm2_env: { status: 'stopped', pm_uptime: now - 99_000, restart_time: 0 }, monit: { memory: 0, cpu: 0 } },
   ]);
 
-  it('maps the fields the UI needs', () => {
+  it('maps the fields the UI needs, including the working directory', () => {
     const [api, worker] = parsePm2List(jlist, now);
-    expect(api).toMatchObject({ id: 0, name: 'api', status: 'online', uptimeMs: 5_000, restarts: 2, memoryBytes: 50_000_000, cpu: 1.5, version: '1.0.0' });
-    expect(worker).toMatchObject({ id: 1, name: 'worker', status: 'stopped', uptimeMs: null });
+    expect(api).toMatchObject({ id: 0, name: 'api', status: 'online', uptimeMs: 5_000, restarts: 2, memoryBytes: 50_000_000, cpu: 1.5, version: '1.0.0', cwd: '/root/home/api' });
+    expect(worker).toMatchObject({ id: 1, name: 'worker', status: 'stopped', uptimeMs: null, cwd: null });
   });
 
   it('tolerates pm2 preamble noise before the JSON', () => {
@@ -58,6 +58,37 @@ describe('parseGitLog', () => {
 
   it('skips malformed lines', () => {
     expect(parseGitLog('garbage\n\n')).toEqual([]);
+  });
+});
+
+describe('parseBranches', () => {
+  it('strips the origin/ prefix, drops HEAD, marks the checked-out branch', async () => {
+    const { parseBranches } = await import('@/lib/parse/branches');
+    const out = [
+      'origin/main\t1700000000\tKushal\tfix auth redirect',
+      'origin/feature/pulse-earnings\t1699000000\tClaude\tearnings per pulse',
+      'origin/HEAD\t1700000000\tKushal\tignored',
+      '',
+    ].join('\n');
+    const b = parseBranches(out, 'main');
+    expect(b).toHaveLength(2);
+    expect(b[0]).toEqual({ name: 'main', at: '2023-11-14T22:13:20.000Z', author: 'Kushal', subject: 'fix auth redirect', current: true });
+    expect(b[1]?.name).toBe('feature/pulse-earnings');
+    expect(b[1]?.current).toBe(false);
+  });
+
+  it('skips malformed lines', async () => {
+    const { parseBranches } = await import('@/lib/parse/branches');
+    expect(parseBranches('garbage\n\n')).toEqual([]);
+  });
+});
+
+describe('parseHostInfo', () => {
+  it('reads the key=value block and validates the ip', async () => {
+    const { parseHostInfo } = await import('@/lib/parse/hostinfo');
+    const h = parseHostInfo('hostname=box\nip=65.109.28.34\nos=Ubuntu 24.04 LTS\nkernel=6.8.0\nuptime=up 3 weeks\n');
+    expect(h).toEqual({ hostname: 'box', publicIp: '65.109.28.34', os: 'Ubuntu 24.04 LTS', kernel: '6.8.0', uptime: 'up 3 weeks' });
+    expect(parseHostInfo('ip=not an ip\n').publicIp).toBeNull();
   });
 });
 

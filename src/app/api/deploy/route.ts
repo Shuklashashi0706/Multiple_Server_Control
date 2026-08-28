@@ -38,7 +38,7 @@ export async function POST(req: Request) {
   if (!server) return jsonError(400, `unknown server "${serverId}"`);
 
   if (!devBypass()) {
-    const check = verifyStepUp(req.headers.get('x-step-up'), g.user.email, { verb: 'deploy', server: serverId, project, arg: branch });
+    const check = verifyStepUp(req.headers.get('x-step-up'), g.user.email, { verb: 'deploy', server: serverId, target: project, arg: branch });
     if (!check.ok) {
       await audit({ email: g.user.email, verb: 'deploy', server: serverId, project, arg: branch, ok: false, detail: `step-up ${check.reason}` });
       return jsonError(403, `Face ID required (${check.reason})`);

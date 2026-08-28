@@ -12,6 +12,7 @@ const raw = z
         restart_time: z.number().optional(),
         version: z.string().optional(),
         exec_mode: z.string().optional(),
+        pm_cwd: z.string().optional(),
       })
       .passthrough(),
     monit: z.object({ memory: z.number().optional(), cpu: z.number().optional() }).optional(),
@@ -28,6 +29,8 @@ export interface Pm2Process {
   memoryBytes: number | null;
   cpu: number | null;
   version: string | null;
+  /** Working directory, used to match a process to a registered project. */
+  cwd: string | null;
 }
 
 /** Parse `pm2 jlist`. Tolerates pm2's occasional non-JSON preamble lines. */
@@ -51,6 +54,7 @@ export function parsePm2List(stdout: string, now: number = Date.now()): Pm2Proce
       memoryBytes: p.monit?.memory ?? null,
       cpu: p.monit?.cpu ?? null,
       version: p.pm2_env.version ?? null,
+      cwd: p.pm2_env.pm_cwd ?? null,
     };
   });
 }

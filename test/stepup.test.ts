@@ -7,7 +7,7 @@ beforeAll(() => {
 });
 
 const email = 'Kushal@NFThing.com';
-const action = { verb: 'pm2-restart' as const, server: 'srv-a', project: 'api' };
+const action = { verb: 'pm2-restart' as const, server: 'srv-a', target: 'api' };
 
 describe('step-up tokens', () => {
   it('accepts a fresh token for the same action and user, once', () => {
@@ -17,11 +17,11 @@ describe('step-up tokens', () => {
   });
 
   it('rejects a token used for a different action, project or arg', () => {
-    const t = mintStepUp(email, { verb: 'rc-start', server: 'srv-a', project: 'api', arg: 'new' });
-    expect(verifyStepUp(t, email, { verb: 'rc-stop', server: 'srv-a', project: 'api' })).toMatchObject({ ok: false });
-    expect(verifyStepUp(t, email, { verb: 'rc-start', server: 'srv-a', project: 'worker', arg: 'new' })).toMatchObject({ ok: false });
-    expect(verifyStepUp(t, email, { verb: 'rc-start', server: 'srv-a', project: 'api', arg: 'latest' })).toMatchObject({ ok: false });
-    expect(verifyStepUp(t, email, { verb: 'rc-start', server: 'srv-b', project: 'api', arg: 'new' })).toMatchObject({ ok: false });
+    const t = mintStepUp(email, { verb: 'rc-start', server: 'srv-a', target: 'api', arg: 'new' });
+    expect(verifyStepUp(t, email, { verb: 'rc-stop', server: 'srv-a', target: 'api' })).toMatchObject({ ok: false });
+    expect(verifyStepUp(t, email, { verb: 'rc-start', server: 'srv-a', target: 'worker', arg: 'new' })).toMatchObject({ ok: false });
+    expect(verifyStepUp(t, email, { verb: 'rc-start', server: 'srv-a', target: 'api', arg: 'latest' })).toMatchObject({ ok: false });
+    expect(verifyStepUp(t, email, { verb: 'rc-start', server: 'srv-b', target: 'api', arg: 'new' })).toMatchObject({ ok: false });
   });
 
   it('rejects another user, expiry, tampering and garbage', () => {
