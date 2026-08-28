@@ -2,7 +2,7 @@
 
 import { z } from 'zod';
 import { getServer, type Server } from './inventory';
-import { cmd, PM2_NAME_RE, UUID_RE, type Command, type Verb } from './protocol';
+import { BRANCH_RE, cmd, PM2_NAME_RE, UUID_RE, type Command, type Verb } from './protocol';
 import { adapterFor } from './adapter';
 import { getTransport, TransportError } from './ssh';
 import { audit } from './audit';
@@ -16,6 +16,7 @@ export const actionSchema = z.discriminatedUnion('verb', [
   // pm2 verbs act on any process pm2 currently runs, not only registered projects.
   z.object({ verb: z.literal('pm2-restart'), server: ids, process: pm2Name }),
   z.object({ verb: z.literal('git-fetch'), server: ids, project: ids }),
+  z.object({ verb: z.literal('git-checkout'), server: ids, project: ids, arg: z.string().regex(BRANCH_RE) }),
   z.object({ verb: z.literal('rc-stop'), server: ids, project: ids }),
   z.object({ verb: z.literal('rc-link'), server: ids, project: ids }),
   z.object({
@@ -55,6 +56,7 @@ function toCommand(server: Server, a: ActionInput): Command {
   switch (a.verb) {
     case 'pm2-restart': return cmd.pm2Restart(server, a.process);
     case 'git-fetch': return cmd.gitFetch(server, a.project);
+    case 'git-checkout': return cmd.gitCheckout(server, a.project, a.arg);
     case 'rc-stop': return cmd.rcStop(server, a.project);
     case 'rc-link': return cmd.rcLink(server, a.project);
     case 'rc-start': return cmd.rcStart(server, a.project, a.arg);

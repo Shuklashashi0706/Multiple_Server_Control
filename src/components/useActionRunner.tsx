@@ -7,7 +7,7 @@ import { PasskeyRequiredError, performAction, stepUp } from './client-api';
 import { ConfirmSheet, LinkSheet, Toast } from './Sheets';
 
 /** The verbs the confirm-sheet flow can run. Deploy has its own flow; reads need no confirmation. */
-export type ActionVerb = 'pm2-restart' | 'git-fetch' | 'rc-start' | 'rc-stop' | 'rc-link';
+export type ActionVerb = 'pm2-restart' | 'git-fetch' | 'git-checkout' | 'rc-start' | 'rc-stop' | 'rc-link';
 
 export interface UIAction {
   verb: ActionVerb;

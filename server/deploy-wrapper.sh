@@ -17,6 +17,7 @@
 #   git-log     <dir>               -> last 5 commits, \x1f separated
 #   git-branches <dir>              -> newest 25 remote branches, tab separated
 #   git-fetch   <dir>               -> git fetch --all --prune
+#   git-checkout <dir> <branch>     -> git checkout <branch>, only if that ref already exists
 #   claude-sessions <dir>           -> JSON list of Claude Code sessions for that directory
 #   rc-status   <dir>               -> "running" | "stopped"
 #   rc-start    <dir> [new|latest|<session-uuid>]
@@ -145,6 +146,19 @@ case "$verb" in
   git-fetch)
     (( n == 2 )) || deny; git_dir "$arg1" || deny
     ok; exec git -C "$arg1" fetch --all --prune ;;
+
+  git-checkout)
+    # Switches the working tree only — nothing is installed, built or restarted. git itself refuses
+    # when the change would discard uncommitted work, and we never pass --force.
+    (( n == 3 )) || deny; git_dir "$arg1" || deny
+    [[ "$arg2" =~ $BRANCH_RE ]] || deny
+    git -C "$arg1" rev-parse --verify --quiet "refs/heads/$arg2" >/dev/null 2>&1 \
+      || git -C "$arg1" rev-parse --verify --quiet "refs/remotes/origin/$arg2" >/dev/null 2>&1 \
+      || deny
+    ok
+    git -C "$arg1" checkout "$arg2" 2>&1 || exit 1
+    echo "== now on $(git -C "$arg1" branch --show-current) at $(git -C "$arg1" rev-parse --short HEAD)"
+    exit 0 ;;
 
   claude-sessions)
     (( n == 2 )) || deny; valid_dir "$arg1" || deny

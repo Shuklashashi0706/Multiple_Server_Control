@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Env } from '@/lib/policy';
 import { HDR } from './client-api';
+import { bytes, relativeTime, uptime } from './format';
 
 interface SheetActionLike {
   verb: string;
@@ -252,6 +253,86 @@ export function LogsPanel({ server, process, onClose }: { server: string; proces
         <button type="button" className="btn" onClick={() => void load()} disabled={loading}>Reload</button>
         <button type="button" className="btn btn-primary" onClick={onClose}>Close</button>
       </div>
+    </Sheet>
+  );
+}
+
+/** Tapping a process row opens this: the full detail that will not fit on a phone row, plus actions. */
+export function ProcessSheet({
+  p,
+  onLogs,
+  onRestart,
+  onClose,
+}: {
+  p: { name: string; id: number; status: string; pid: number | null; uptimeMs: number | null; memoryBytes: number | null; cpu: number | null; restarts: number; cwd: string | null };
+  onLogs: () => void;
+  onRestart: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet onClose={onClose} label={p.name}>
+      <h2 className="sheet-title">{p.name}</h2>
+      <dl className="kv">
+        <div><dt>status</dt><dd className={p.status === 'online' ? 'ok-text' : 'warn-text'}>{p.status}</dd></div>
+        <div><dt>uptime</dt><dd className="mono">{uptime(p.uptimeMs)}</dd></div>
+        <div><dt>memory</dt><dd className="mono">{bytes(p.memoryBytes)}</dd></div>
+        <div><dt>cpu</dt><dd className="mono">{p.cpu == null ? '—' : `${p.cpu}%`}</dd></div>
+        <div><dt>restarts</dt><dd className="mono">{p.restarts}</dd></div>
+        <div><dt>pm2 id / pid</dt><dd className="mono">#{p.id} / {p.pid ?? '—'}</dd></div>
+      </dl>
+      {p.cwd && <p className="muted small mono breakall">{p.cwd}</p>}
+      <div className="sheet-actions">
+        <button type="button" className="btn" onClick={onLogs}>Logs</button>
+        <button type="button" className="btn btn-primary" onClick={onRestart}>Restart</button>
+      </div>
+      <button type="button" className="btn btn-quiet btn-block" onClick={onClose}>Close</button>
+    </Sheet>
+  );
+}
+
+/** Tapping a branch row opens this: what the branch is, and the option to check it out. */
+export function BranchSheet({
+  branch,
+  deployable,
+  dirty,
+  onCheckout,
+  onDeploy,
+  onClose,
+}: {
+  branch: { name: string; at: string; author: string; subject: string; current: boolean };
+  deployable: boolean;
+  dirty: number;
+  onCheckout: () => void;
+  onDeploy: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet onClose={onClose} label={branch.name}>
+      <h2 className="sheet-title mono breakall">{branch.name}</h2>
+      <p className="muted small">{branch.subject}</p>
+      <p className="muted small">last commit {relativeTime(branch.at)} by {branch.author}</p>
+      {branch.current ? (
+        <p className="ok-text small">Already checked out.</p>
+      ) : dirty > 0 ? (
+        <p className="warn-text small">
+          {dirty} uncommitted change{dirty === 1 ? '' : 's'} in the working tree — git will refuse the switch
+          rather than discard them.
+        </p>
+      ) : (
+        <p className="muted small">
+          Switches the files on disk only. Nothing is installed, built or restarted, so the running process keeps
+          serving the old code until you restart or deploy it.
+        </p>
+      )}
+      <div className="sheet-actions">
+        <button type="button" className="btn" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn btn-primary" disabled={branch.current} onClick={onCheckout}>
+          Check out with Face ID
+        </button>
+      </div>
+      {deployable && !branch.current && (
+        <button type="button" className="btn btn-block" onClick={onDeploy}>Deploy this branch instead</button>
+      )}
     </Sheet>
   );
 }

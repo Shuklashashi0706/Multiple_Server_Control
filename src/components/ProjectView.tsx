@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import type { ProjectDetail } from '@/lib/status';
 import type { Env } from '@/lib/policy';
 import { bytes, relativeTime, uptime } from './format';
-import { DeployPanel, DeploySheet, LogsPanel, type DeployPick } from './Sheets';
+import { BranchSheet, DeployPanel, DeploySheet, LogsPanel, ProcessSheet, type DeployPick } from './Sheets';
 import { ActionSheets, buildAction, useActionRunner } from './useActionRunner';
 import { PasskeyRequiredError, startDeploy, stepUp } from './client-api';
 import { useClock, usePolling } from './usePolling';
@@ -18,6 +18,8 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [logs, setLogs] = useState<{ process: string } | null>(null);
+  const [proc, setProc] = useState<ProjectDetail['processes'][number] | null>(null);
+  const [branch, setBranch] = useState<ProjectDetail['branches'][number] | null>(null);
   const [pick, setPick] = useState<DeployPick | null>(null);
   const [panel, setPanel] = useState<{ jobId: string; branch: string } | null>(null);
 
@@ -48,7 +50,7 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
 
   const runner = useActionRunner(load);
 
-  const act = (verb: 'rc-start' | 'rc-stop' | 'rc-link' | 'git-fetch', title: string, arg?: string) =>
+  const act = (verb: 'rc-start' | 'rc-stop' | 'rc-link' | 'git-fetch' | 'git-checkout', title: string, arg?: string) =>
     runner.setPending(buildAction({ verb, server: serverId, target: project, arg, env, title }));
 
   const deployNow = useCallback(async (branch: string) => {
@@ -139,24 +141,16 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
           <h2 className="section-h">Processes</h2>
           <ul className="procs">
             {d.processes.map((p) => (
-              <li key={p.id} className="proc">
-                <span className={`dot ${p.status === 'online' ? 'ok' : 'bad'}`} aria-hidden="true" />
-                <span className="proc-name">{p.name}<span className="muted mono"> #{p.id}</span></span>
-                <span className="proc-meta mono">
-                  {p.status === 'online' ? uptime(p.uptimeMs) : p.status}
-                  <span className="sep">·</span>{bytes(p.memoryBytes)}
-                </span>
-                <span className="proc-actions">
-                  <button type="button" className="btn btn-sm" onClick={() => setLogs({ process: p.name })}>Logs</button>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    disabled={runner.busy}
-                    onClick={() => runner.setPending(buildAction({ verb: 'pm2-restart', server: serverId, target: p.name, env, title: `Restart ${p.name}` }))}
-                  >
-                    Restart
-                  </button>
-                </span>
+              <li key={p.id}>
+                <button type="button" className="row-btn proc" onClick={() => setProc(p)}>
+                  <span className={`dot ${p.status === 'online' ? 'ok' : 'bad'}`} aria-hidden="true" />
+                  <span className="proc-name">{p.name}</span>
+                  <span className="proc-meta mono">
+                    {p.status === 'online' ? uptime(p.uptimeMs) : p.status}
+                    <span className="sep">·</span>{bytes(p.memoryBytes)}
+                  </span>
+                  <span className="chev" aria-hidden="true">›</span>
+                </button>
               </li>
             ))}
           </ul>
@@ -187,9 +181,16 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
             <ul className="branch-list">
               {d.branches.map((b) => (
                 <li key={b.name} className={b.current ? 'branch-current' : ''}>
-                  <span className="mono">{b.name}{b.current && <span className="muted"> · checked out</span>}</span>
-                  <span className="muted small">{b.subject}</span>
-                  <span className="muted small mono">{relativeTime(b.at)} · {b.author}</span>
+                  <button type="button" className="row-btn branch-row" onClick={() => setBranch(b)}>
+                    <span className="branch-main">
+                      <span className="branch-name mono">{b.name}</span>
+                      <span className="muted small branch-sub">
+                        {b.current ? 'checked out · ' : ''}{b.subject}
+                      </span>
+                    </span>
+                    <span className="muted small mono">{relativeTime(b.at)}</span>
+                    <span className="chev" aria-hidden="true">›</span>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -243,6 +244,33 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
         <button type="button" className="linkish" onClick={() => void load()} disabled={loading}>refresh now</button>
       </p>
 
+      {proc && (
+        <ProcessSheet
+          p={proc}
+          onClose={() => setProc(null)}
+          onLogs={() => { setLogs({ process: proc.name }); setProc(null); }}
+          onRestart={() => {
+            runner.setPending(buildAction({ verb: 'pm2-restart', server: serverId, target: proc.name, env, title: `Restart ${proc.name}` }));
+            setProc(null);
+          }}
+        />
+      )}
+      {branch && (
+        <BranchSheet
+          branch={branch}
+          deployable={d.deployBranches.includes(branch.name)}
+          dirty={d.git?.dirty ?? 0}
+          onClose={() => setBranch(null)}
+          onCheckout={() => {
+            act('git-checkout', `Check out ${branch.name}`, branch.name);
+            setBranch(null);
+          }}
+          onDeploy={() => {
+            setPick({ server: serverId, project, env, branches: d.deployBranches, current: branch.name });
+            setBranch(null);
+          }}
+        />
+      )}
       {logs && <LogsPanel server={serverId} process={logs.process} onClose={() => setLogs(null)} />}
       {pick && <DeploySheet pick={pick} busy={runner.busy} onCancel={() => setPick(null)} onConfirm={deployNow} />}
       {panel && <DeployPanel jobId={panel.jobId} project={project} branch={panel.branch} onClose={() => { setPanel(null); void load(); }} />}

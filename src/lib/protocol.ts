@@ -17,6 +17,7 @@ export type Verb =
   | 'git-log'
   | 'git-branches'
   | 'git-fetch'
+  | 'git-checkout'
   | 'claude-sessions'
   | 'rc-status'
   | 'rc-start'
@@ -37,6 +38,7 @@ export interface Command {
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const PM2_NAME_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 export const DIR_RE = /^\/[A-Za-z0-9._\/-]+$/;
+export const BRANCH_RE = /^[A-Za-z0-9._\/-]{1,128}$/;
 
 export type SessionChoice = 'new' | 'latest' | string;
 
@@ -101,6 +103,17 @@ export const cmd = {
   },
   gitFetch(server: Server, project: string): Command {
     return make('git-fetch', [dirOf(server, project)], true);
+  },
+  /**
+   * Switch the working tree to an existing branch. Deliberately NOT limited to `deployBranches`:
+   * checkout installs nothing, builds nothing and restarts nothing, so it cannot run build scripts
+   * from a branch. The wrapper additionally refuses a ref that does not already exist locally or on
+   * origin, and git itself refuses when the switch would discard uncommitted work.
+   */
+  gitCheckout(server: Server, project: string, branch: string): Command {
+    const dir = dirOf(server, project);
+    if (!BRANCH_RE.test(branch)) throw new ProtocolError(`invalid branch name "${branch}"`);
+    return make('git-checkout', [dir, branch], true);
   },
   claudeSessions(server: Server, project: string): Command {
     return make('claude-sessions', [dirOf(server, project)], false);

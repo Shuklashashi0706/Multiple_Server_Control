@@ -71,6 +71,18 @@ describe('protocol', () => {
     expect(() => cmd.rcStart(srv, 'notes', 'new latest')).toThrow(ProtocolError);
   });
 
+  it('checks out any existing branch, not only deployable ones, but validates the name', () => {
+    // Checkout installs/builds/restarts nothing, so it is not limited to deployBranches; the wrapper
+    // still refuses a ref that does not exist and git refuses to discard uncommitted work.
+    expect(cmd.gitCheckout(srv, 'feed-apis', 'feature/x').text).toBe('git-checkout /root/home/feed_apis feature/x');
+    expect(cmd.gitCheckout(srv, 'notes', 'main').text).toBe('git-checkout /root/home/notes main');
+    for (const bad of ['main; id', 'a b', '', '$(id)', 'x'.repeat(129)]) {
+      expect(() => cmd.gitCheckout(srv, 'notes', bad)).toThrow(ProtocolError);
+    }
+    expect(() => cmd.gitCheckout(srv, 'nope', 'main')).toThrow(ProtocolError);
+    expect(cmd.gitCheckout(srv, 'notes', 'main').mutating).toBe(true);
+  });
+
   it('commands are frozen', () => {
     expect(Object.isFrozen(cmd.pm2List(srv))).toBe(true);
   });

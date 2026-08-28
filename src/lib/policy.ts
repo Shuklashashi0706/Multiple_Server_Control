@@ -4,9 +4,14 @@ import type { Verb } from './protocol';
 export type StepUpVerb = Verb | 'passkey-register';
 export type Env = 'production' | 'staging' | 'development';
 
-/** Which actions need Face ID. Reads never do; git-fetch is deliberately excluded. */
+/**
+ * Which actions need Face ID. Reads never do; `git-fetch` is deliberately excluded because it only
+ * downloads refs. `git-checkout` always needs it: it changes which code is on disk, so the next
+ * restart runs it.
+ */
 export function needsStepUp(env: Env | null, verb: StepUpVerb): boolean {
   if (verb === 'rc-start' || verb === 'rc-stop' || verb === 'rc-link' || verb === 'deploy' || verb === 'passkey-register') return true;
+  if (verb === 'git-checkout') return true;
   if (verb === 'pm2-restart') return env === 'production';
   return false;
 }

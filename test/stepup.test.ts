@@ -45,6 +45,7 @@ describe('policy', () => {
     expect(needsStepUp('production', 'pm2-restart')).toBe(true);
     expect(needsStepUp('staging', 'pm2-restart')).toBe(false);
     expect(needsStepUp('production', 'git-fetch')).toBe(false);
+    expect(needsStepUp('development', 'git-checkout')).toBe(true); // changes what the next restart runs
     expect(needsStepUp(null, 'passkey-register')).toBe(true);
   });
 });

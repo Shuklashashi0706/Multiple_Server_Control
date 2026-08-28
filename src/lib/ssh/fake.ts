@@ -155,6 +155,10 @@ export class FakeTransport implements Transport {
       case 'git-log': return ok(gitLog());
       case 'git-branches': return ok(branches());
       case 'git-fetch': return ok('');
+      case 'git-checkout':
+        return arg2 === 'feature/jsonl-export'
+          ? { stdout: '', stderr: "error: Your local changes to 'src/index.ts' would be overwritten by checkout.\n", code: 1 }
+          : ok(`Switched to branch '${arg2}'\n== now on ${arg2} at 1a2b3c4\n`);
       case 'claude-sessions': return ok(sessions(arg1));
       case 'rc-status': return ok(arg1.includes('pulse_mgmt_dashboard') && !arg1.endsWith('_prod') ? 'running\n' : 'stopped\n');
       case 'rc-start': return ok('started\n');

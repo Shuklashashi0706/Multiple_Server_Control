@@ -124,11 +124,26 @@ h2 { font-size: 1.1rem; }
 
 /* Processes */
 .procs { list-style: none; margin: 0; padding: 0; }
-.proc { display: grid; grid-template-columns: 12px 1fr auto auto; align-items: center; gap: 10px; min-height: 48px; border-top: 1px solid var(--line); }
-@media (max-width: 420px) { .proc { grid-template-columns: 12px 1fr auto; } .proc-meta { grid-column: 2 / -1; } }
-.proc:first-child { border-top: none; }
+.procs li + li, .branch-list li + li { border-top: 1px solid var(--line); }
+/* One tappable line per process: name left, numbers right, details and actions in a sheet.
+   Anything else wraps to three lines on a phone and a 25-process server becomes unreadable. */
+.row-btn {
+  display: grid; width: 100%; align-items: center; gap: 10px;
+  background: none; border: none; color: inherit; font: inherit; text-align: left;
+  padding: 0; min-height: var(--tap); cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.row-btn:active { background: var(--accent-soft); }
+.proc { grid-template-columns: 10px minmax(0, 1fr) auto 10px; }
 .proc-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.proc-meta { font-size: 0.82rem; color: var(--muted); white-space: nowrap; }
+.proc-meta { font-size: 0.78rem; color: var(--muted); white-space: nowrap; }
+.branch-row { grid-template-columns: minmax(0, 1fr) auto 10px; padding: 8px 0; }
+.branch-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.branch-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kv { display: grid; gap: 2px; margin: 10px 0; }
+.kv > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.kv dt { color: var(--muted); font-size: 0.86rem; }
+.kv dd { margin: 0; font-size: 0.9rem; }
+.breakall { overflow-wrap: anywhere; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--idle); }
 .dot.ok { background: var(--ok); }
 .dot.warn { background: var(--warn); }
@@ -204,10 +219,8 @@ h2 { font-size: 1.1rem; }
 .summary-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .section-h { font-size: 0.95rem; margin: 0 0 6px; }
 .branch-list { list-style: none; margin: 0; padding: 0; }
-.branch-list li { padding: 8px 0; border-top: 1px solid var(--line); display: grid; gap: 2px; }
-.branch-list li:first-child { border-top: none; }
+.branch-list li { display: grid; }
 .branch-current { border-left: 3px solid var(--accent); padding-left: 8px; }
-.proc-actions { display: inline-flex; gap: 6px; }
 .linkish { background: none; border: none; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
 .linkish:disabled { color: var(--muted); cursor: default; }
 .freshness { margin: 8px 0 0; }
@@ -293,3 +306,6 @@ h2 { font-size: 1.1rem; }
 .login-card p { margin: 0 0 18px; }
 .login-mark { width: 56px; height: 56px; border-radius: 14px; background: var(--accent); margin: 0 auto; }
 .login-error { background: var(--bad-soft); color: var(--bad); border-radius: 8px; padding: 8px 12px; font-size: 0.9rem; }
+
+/* branch row inner stack */
+.branch-main { display: grid; min-width: 0; gap: 1px; }
