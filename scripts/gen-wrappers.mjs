@@ -33,13 +33,21 @@ mkdirSync('server/hosts', { recursive: true });
 for (const s of servers) {
   const deployable = (s.projects ?? []).filter((p) => (p.deployBranches ?? []).length > 0);
   const entries = deployable.map((p) => `[${q(p.dir)}]=${q(p.deployBranches.join(' '))}`).join(' ');
+  // Registered directories that do NOT sit under one of the wrapper's hardcoded ALLOWED_ROOTS get
+  // an exact-path entry, so e.g. /root/feed_apis works without opening the whole of /root.
+  const ROOTS = ['/root/home', '/root/dashboards', '/root/projects', '/srv', '/opt', '/home'];
+  const outside = (s.projects ?? [])
+    .map((p) => p.dir)
+    .filter((d) => !ROOTS.some((r) => d.startsWith(`${r}/`)));
   const block =
     `# ---------- per-server inventory: GENERATED for ${s.id} (${s.host}) by scripts/gen-wrappers.mjs ----------\n` +
     `# Deployable directories and their allowed branches. Everything else the dashboard can do is\n` +
-    `# limited by ALLOWED_ROOTS below instead, and needs no entry here.\n` +
+    `# limited by ALLOWED_ROOTS / ALLOWED_DIRS below instead, and needs no entry here.\n` +
     (entries
       ? `declare -A DEPLOY_BRANCHES=( ${entries} )\n`
-      : `declare -A DEPLOY_BRANCHES=()\n`);
+      : `declare -A DEPLOY_BRANCHES=()\n`) +
+    `# Registered project directories outside the standard roots, permitted by exact path only.\n` +
+    `ALLOWED_DIRS=(${outside.length ? ` ${outside.map(q).join(' ')} ` : ''})\n`;
   const out = template.slice(0, a) + block + template.slice(b);
   const file = `server/hosts/${s.id}.deploy-wrapper.sh`;
   writeFileSync(file, out);

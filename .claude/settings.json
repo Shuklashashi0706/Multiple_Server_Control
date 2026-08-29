@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ssh -o BatchMode=yes root@srvr-a-65-109-28-34 '. ~/.nvm/nvm.sh >/dev/null 2>&1; tailscale status --json 2>/dev/null | node -e \" *)",
+      "Bash(bash -n server/deploy-wrapper.sh)",
+      "Bash(ssh -o BatchMode=yes root@srvr-a-65-109-28-34 '. ~/.nvm/nvm.sh >/dev/null 2>&1; cd /root/server-control; echo \"=== all six servers: pinned fingerprint + wrapper\"; SSH_KEY_PATH=/root/.ssh/dashboard_deploy DATA_DIR=/root/server-control/data node scripts/check-ssh.mjs 2>&1 | grep -v -i warning')",
+      "Bash(ssh -o BatchMode=yes root@srvr-a-65-109-28-34 'K\\(\\) { ssh -i /root/.ssh/dashboard_deploy -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@\"$1\" \"${@:2}\" 2>/dev/null; } *)",
+      "Bash(ssh -o BatchMode=yes root@srvr-f-78-47-36-163 'export NVM_DIR=$HOME/.nvm; [ -s $NVM_DIR/nvm.sh ] && . $NVM_DIR/nvm.sh >/dev/null 2>&1; python3 -c \" *)",
+      "Bash(ssh -o BatchMode=yes root@srvr-a-65-109-28-34 'ssh -i /root/.ssh/dashboard_deploy -o BatchMode=yes root@srvr-f-78-47-36-163 rc-status /root/home/ads_dashboard_production 2>&1 | tail -1')",
+      "Bash(npx vitest *)",
+      "Bash(tar --force-local --exclude=node_modules --exclude=.next --exclude=.git --exclude=.env.local --exclude=data --exclude='*.tsbuildinfo' -czf - .)",
+      "Bash(ssh -o BatchMode=yes root@srvr-a-65-109-28-34 '. ~/.nvm/nvm.sh >/dev/null 2>&1; cd /root/server-control && rm -rf src public scripts server test && tar -xzf - -C /root/server-control && npm run build 2>&1 | grep -E \"Compiled successfully|Failed\" && pm2 restart dashboard >/dev/null 2>&1 && sleep 4 && echo \"login: $\\(curl -s -o /dev/null -w \"%{http_code}\" http://127.0.0.1:3000/login\\)\" && echo \"registry servers: $\\(grep -c \"\\\\\"id\\\\\":\" data/inventory.json\\)\"')"
+    ]
+  }
+}

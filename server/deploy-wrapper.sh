@@ -35,10 +35,13 @@ set -euo pipefail
 
 # ---------- per-server inventory: edit with `npm run wrappers`, then reinstall ----------
 declare -A DEPLOY_BRANCHES=( [/root/home/example]='main' )
+ALLOWED_DIRS=()
 # ---------------------------------------------------------------------------
 
-# Directories the dashboard may ever touch. Deliberately excludes /root itself, so ~/.ssh,
-# ~/.claude and ~/.config can never be reached however the registry is edited.
+# A directory is acceptable if it sits under one of these roots, OR is named exactly in the
+# generated ALLOWED_DIRS above. /root itself is deliberately NOT a root, so ~/.ssh, ~/.claude and
+# ~/.config can never be reached — a project that genuinely lives at /root/<name> is listed by
+# exact path instead, which permits that one directory without opening its siblings.
 ALLOWED_ROOTS=(/root/home /root/dashboards /root/projects /srv /opt /home)
 
 # Non-interactive SSH shells often lack nvm on PATH; load it if present.
@@ -63,6 +66,7 @@ valid_dir() {
   [[ "$d" =~ ^/[A-Za-z0-9._/-]+$ ]] || return 1
   [[ "$d" == *".."* ]] && return 1
   [[ -d "$d" ]] || return 1
+  for r in "${ALLOWED_DIRS[@]}"; do [[ "$d" == "$r" ]] && return 0; done
   for r in "${ALLOWED_ROOTS[@]}"; do [[ "$d" == "$r"/* ]] && return 0; done
   return 1
 }
