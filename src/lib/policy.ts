@@ -1,7 +1,24 @@
 // Pure policy, safe to import from client components (no Node APIs).
-import type { Verb } from './protocol';
 
-export type StepUpVerb = Verb | 'passkey-register';
+/**
+ * Every verb the Face ID step-up flow can be asked to authorise. The passkey route validates against
+ * this exact list, so adding a verb here is the only change needed — they cannot drift apart.
+ */
+export const STEP_UP_VERBS = [
+  'pm2-restart',
+  'git-fetch',
+  'git-pull',
+  'git-checkout',
+  'rc-start',
+  'rc-stop',
+  'rc-link',
+  'deploy',
+  'claude-login-start',
+  'claude-login-code',
+  'passkey-register',
+] as const;
+
+export type StepUpVerb = (typeof STEP_UP_VERBS)[number];
 export type Env = 'production' | 'staging' | 'development';
 
 /**

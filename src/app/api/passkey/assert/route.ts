@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { guard, jsonError } from '@/lib/http';
+import { STEP_UP_VERBS } from '@/lib/policy';
 import { authenticationOptions, finishAuthentication, NoPasskeyError } from '@/lib/passkeys';
 import { mintStepUp, type StepUpAction } from '@/lib/stepup';
 import { UUID_RE } from '@/lib/protocol';
@@ -11,7 +12,7 @@ export const dynamic = 'force-dynamic';
 
 const ids = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 const actionSchema = z.object({
-  verb: z.enum(['pm2-restart', 'git-fetch', 'git-pull', 'git-checkout', 'rc-start', 'rc-stop', 'rc-link', 'deploy', 'passkey-register']),
+  verb: z.enum(STEP_UP_VERBS),
   server: ids.optional(),
   // A project name, or a pm2 process name for pm2 verbs.
   target: z.string().regex(/^[A-Za-z0-9_.-]{1,64}$/).optional(),

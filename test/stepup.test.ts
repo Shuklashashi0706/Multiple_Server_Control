@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { mintStepUp, verifyStepUp } from '@/lib/stepup';
-import { needsStepUp } from '@/lib/policy';
+import { needsStepUp, STEP_UP_VERBS } from '@/lib/policy';
 
 beforeAll(() => {
   process.env.AUTH_SECRET = 'test-secret-for-stepup';
@@ -48,5 +48,16 @@ describe('policy', () => {
     expect(needsStepUp('development', 'git-checkout')).toBe(true); // changes what the next restart runs
     expect(needsStepUp('development', 'git-pull')).toBe(true);
     expect(needsStepUp(null, 'passkey-register')).toBe(true);
+    expect(needsStepUp(null, 'claude-login-start')).toBe(true);
+    expect(needsStepUp(null, 'claude-login-code')).toBe(true);
+  });
+
+  it('every verb that needs step-up is one the passkey route will accept', () => {
+    // The route validates against STEP_UP_VERBS, so anything needing Face ID must be in that list —
+    // otherwise the phone gets "invalid action" before the prompt even appears.
+    for (const verb of ['pm2-restart', 'git-pull', 'git-checkout', 'rc-start', 'rc-stop', 'rc-link',
+                        'deploy', 'claude-login-start', 'claude-login-code', 'passkey-register'] as const) {
+      expect(STEP_UP_VERBS).toContain(verb);
+    }
   });
 });
