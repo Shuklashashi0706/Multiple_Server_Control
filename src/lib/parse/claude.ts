@@ -5,6 +5,9 @@ export const claudeCheckSchema = z.object({
   version: z.string().max(80).nullable().default(null),
   loggedIn: z.boolean().default(false),
   authMethod: z.string().max(40).nullable().default(null),
+  /** Which Claude account the server is signed in as. A Remote Control link only opens for it. */
+  email: z.string().max(200).nullable().default(null),
+  plan: z.string().max(40).nullable().default(null),
   trusted: z.boolean().default(false),
 });
 

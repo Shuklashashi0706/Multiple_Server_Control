@@ -1,6 +1,4 @@
-# Keep LF everywhere: shell scripts and .mjs files are copied to Linux servers verbatim,
-# and a CRLF wrapper would fail with "\r: command not found".
-* text=auto eol=lf
-*.sh text eol=lf
-*.mjs text eol=lf
-*.png binary
+# Shell scripts and the session lister run on Linux servers. A CRLF line ending makes bash fail with
+# "syntax error near unexpected token `$'{\r'`", which once broke the wrapper on every server at once.
+*.sh   text eol=lf
+*.mjs  text eol=lf

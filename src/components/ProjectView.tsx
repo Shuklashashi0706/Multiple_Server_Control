@@ -114,6 +114,17 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
             Claude {d.rc}
           </span>
         </div>
+        <div className="summary-row">
+          {d.claude?.loggedIn ? (
+            <span className="muted small">
+              Claude account <span className="mono">{d.claude.email ?? 'unknown'}</span>
+              {d.claude.plan ? ` · ${d.claude.plan}` : ''} ·{' '}
+              <button type="button" className="linkish" onClick={() => setLogin(true)}>switch</button>
+            </span>
+          ) : (
+            <span className="muted small">Claude account: not signed in</span>
+          )}
+        </div>
 
         <div className="actions">
           {running ? (

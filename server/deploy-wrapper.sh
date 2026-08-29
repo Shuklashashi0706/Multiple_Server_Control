@@ -206,6 +206,8 @@ print(json.dumps({
     "version": (os.environ.get("VER") or "").strip() or None,
     "loggedIn": bool(auth.get("loggedIn")),
     "authMethod": auth.get("authMethod"),
+    "email": auth.get("email"),
+    "plan": auth.get("subscriptionType"),
     "trusted": trusted,
 }))'
     exit 0 ;;

@@ -50,6 +50,7 @@ for (const s of servers) {
     `ALLOWED_DIRS=(${outside.length ? ` ${outside.map(q).join(' ')} ` : ''})\n`;
   const out = template.slice(0, a) + block + template.slice(b);
   const file = `server/hosts/${s.id}.deploy-wrapper.sh`;
-  writeFileSync(file, out);
+  // Always LF: these run under bash on Linux, where a CR breaks the shebang line and every block.
+  writeFileSync(file, out.split('\r\n').join('\n'));
   console.log(`wrote ${file} (${deployable.length} deployable of ${(s.projects ?? []).length} projects)`);
 }

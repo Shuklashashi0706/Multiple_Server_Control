@@ -204,6 +204,8 @@ export class FakeTransport implements Transport {
           installed: true, version: '2.1.251 (Claude Code)',
           loggedIn: server.id !== 'srv-b', authMethod: server.id !== 'srv-b' ? 'claudeai' : 'none',
           trusted: !arg1.includes('ads_dashboard'),
+          email: server.id === 'srv-b' ? null : 'you@example.com',
+          plan: server.id === 'srv-b' ? null : 'max',
         }));
       case 'claude-login-start':
         return ok('https://claude.com/cai/oauth/authorize?code=true&client_id=fake&state=fake\n');
