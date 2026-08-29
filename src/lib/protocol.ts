@@ -20,6 +20,10 @@ export type Verb =
   | 'git-pull'
   | 'git-checkout'
   | 'claude-sessions'
+  | 'claude-check'
+  | 'claude-login-start'
+  | 'claude-login-code'
+  | 'claude-login-cancel'
   | 'rc-status'
   | 'rc-start'
   | 'rc-link'
@@ -40,6 +44,8 @@ export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 export const PM2_NAME_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 export const DIR_RE = /^\/[A-Za-z0-9._\/-]+$/;
 export const BRANCH_RE = /^[A-Za-z0-9._\/-]{1,128}$/;
+/** OAuth code pasted back from the Claude login page. No spaces, nothing tmux could read as a key. */
+export const LOGIN_CODE_RE = /^[A-Za-z0-9._~#/+=-]{8,512}$/;
 
 export type SessionChoice = 'new' | 'latest' | string;
 
@@ -126,6 +132,22 @@ export const cmd = {
   claudeSessions(server: Server, project: string): Command {
     return make('claude-sessions', [dirOf(server, project)], false);
   },
+  /** Why Remote Control would fail here: binary, login, or directory trust. */
+  claudeCheck(server: Server, project: string): Command {
+    return make('claude-check', [dirOf(server, project)], false);
+  },
+  /** Server-wide login, not per project. Returns the authorize URL to open on the phone. */
+  claudeLoginStart(_server: Server): Command {
+    return make('claude-login-start', [], true);
+  },
+  claudeLoginCode(_server: Server, code: string): Command {
+    if (!LOGIN_CODE_RE.test(code)) throw new ProtocolError('that does not look like a login code');
+    return make('claude-login-code', [code], true);
+  },
+  claudeLoginCancel(_server: Server): Command {
+    return make('claude-login-cancel', [], true);
+  },
+
   rcStatus(server: Server, project: string): Command {
     return make('rc-status', [dirOf(server, project)], false);
   },

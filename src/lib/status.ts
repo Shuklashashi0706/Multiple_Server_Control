@@ -10,6 +10,7 @@ import { getProject, getServer, serverLabel, servers, type Server } from './inve
 import type { Commit, GitStatus } from './parse/git';
 import type { Branch } from './parse/branches';
 import type { ClaudeSession } from './parse/sessions';
+import { claudeBlocker, type ClaudeCheck } from './parse/claude';
 import type { Pm2Process } from './parse/pm2';
 import { TransportError } from './ssh';
 
@@ -57,6 +58,9 @@ export interface ProjectDetail {
   branches: Branch[];
   sessions: ClaudeSession[];
   rc: RcState;
+  claude: ClaudeCheck | null;
+  /** One sentence saying what to do, when Remote Control cannot work here. */
+  claudeBlocker: string | null;
   deployBranches: string[];
   deploying: { jobId: string; branch: string; startedAt: string } | null;
   processes: Pm2Process[];
@@ -134,12 +138,13 @@ export async function projectDetail(serverId: string, projectName: string): Prom
   if (!server || !project) return null;
   const a = adapterFor(server);
 
-  const [git, commits, sessions, rc, processes] = await Promise.allSettled([
+  const [git, commits, sessions, rc, processes, claude] = await Promise.allSettled([
     a.gitStatus(project.name),
     a.gitLog(project.name),
     a.claudeSessions(project.name),
     a.rcStatus(project.name),
     a.listProcesses(),
+    a.claudeCheck(project.name),
   ]);
 
   const errors: string[] = [];
@@ -172,6 +177,8 @@ export async function projectDetail(serverId: string, projectName: string): Prom
     branches,
     sessions: pick(sessions, []),
     rc: pick(rc, 'unknown' as RcState),
+    claude: claude.status === 'fulfilled' ? claude.value : null,
+    claudeBlocker: claude.status === 'fulfilled' ? claudeBlocker(claude.value, project.dir) : null,
     deployBranches: project.deployBranches,
     deploying: activeDeploys()[`${server.id}/${project.name}`] ?? null,
     processes: mine,

@@ -20,6 +20,10 @@
 #   git-pull    <dir>               -> git pull --ff-only (no merge, no rebase, no restart)
 #   git-checkout <dir> <branch>     -> git checkout <branch>, only if that ref already exists
 #   claude-sessions <dir>           -> JSON list of Claude Code sessions for that directory
+#   claude-check <dir>              -> JSON: is claude installed, logged in, and is <dir> trusted
+#   claude-login-start              -> starts `claude auth login` in tmux, prints the authorize URL
+#   claude-login-code <code>        -> pastes the code into that session, prints auth status JSON
+#   claude-login-cancel             -> kills the pending login session
 #   rc-status   <dir>               -> "running" | "stopped"
 #   rc-start    <dir> [new|latest|<session-uuid>]
 #   rc-link     <dir>               -> the claude.ai Remote Control URL
@@ -56,6 +60,7 @@ RC_LOG_DIR="$HOME/.rc"; mkdir -p "$RC_LOG_DIR"
 AUDIT="$HOME/.dashboard-audit.log"
 RAW="${SSH_ORIGINAL_COMMAND:-}"
 SESSIONS_SCRIPT="/usr/local/bin/claude-sessions.mjs"
+LOGIN_TMUX="claude-login"
 UUID_RE='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 PM2_RE='^[A-Za-z0-9_.-]{1,64}$'
 BRANCH_RE='^[A-Za-z0-9._/-]{1,128}$'
@@ -180,6 +185,73 @@ case "$verb" in
   claude-sessions)
     (( n == 2 )) || deny; valid_dir "$arg1" || deny
     exec node "$SESSIONS_SCRIPT" "$arg1" ;;
+
+  claude-check)
+    # Why Remote Control would fail here: binary missing, not logged in, or directory not trusted.
+    (( n == 2 )) || deny; valid_dir "$arg1" || deny
+    if ! command -v claude >/dev/null 2>&1; then
+      echo '{"installed":false,"loggedIn":false,"trusted":false,"version":null,"authMethod":null}'
+      exit 0
+    fi
+    AUTH="$(timeout 25 claude auth status 2>/dev/null)" VER="$(claude --version 2>/dev/null | head -1)" DIR="$arg1" \
+    python3 -c '
+import json, os
+auth = {}
+try: auth = json.loads(os.environ.get("AUTH") or "{}")
+except Exception: pass
+trusted = False
+try:
+    projects = json.load(open(os.path.expanduser("~/.claude.json"))).get("projects", {})
+    trusted = bool(projects.get(os.environ["DIR"], {}).get("hasTrustDialogAccepted"))
+except Exception: pass
+print(json.dumps({
+    "installed": True,
+    "version": (os.environ.get("VER") or "").strip() or None,
+    "loggedIn": bool(auth.get("loggedIn")),
+    "authMethod": auth.get("authMethod"),
+    "trusted": trusted,
+}))'
+    exit 0 ;;
+
+  claude-login-start)
+    # Server-wide, not per project. Runs `claude auth login` on a real TTY in its own tmux session
+    # and returns the authorize URL it prints. The code is pasted back with claude-login-code.
+    (( n == 1 )) || deny; ok
+    if ! tmux has-session -t "$LOGIN_TMUX" 2>/dev/null; then
+      tmux new-session -d -x 200 -y 50 -s "$LOGIN_TMUX" -c "$HOME" 'claude auth login --claudeai'
+    fi
+    for i in $(seq 1 20); do
+      url="$(tmux capture-pane -p -J -t "$LOGIN_TMUX" -S -60 2>/dev/null | strip_ansi \
+            | grep -oE 'https://claude\.com/[A-Za-z0-9./?=&_%~+-]+' | tail -1 || true)"
+      [[ -n "$url" ]] && break
+      sleep 1
+    done
+    printf '%s\n' "$url"
+    exit 0 ;;
+
+  claude-login-code)
+    # Types the pasted code literally (-l, so tmux never interprets it as key names), presses Enter,
+    # then reports what `claude auth status` says. The dashboard validates the shape too.
+    (( n == 2 )) || deny
+    [[ "$arg1" =~ ^[A-Za-z0-9._~#/+=-]{8,512}$ ]] || deny
+    tmux has-session -t "$LOGIN_TMUX" 2>/dev/null || deny
+    ok
+    tmux send-keys -l -t "$LOGIN_TMUX" "$arg1"
+    tmux send-keys -t "$LOGIN_TMUX" Enter
+    for i in $(seq 1 20); do
+      sleep 2
+      st="$(timeout 25 claude auth status 2>/dev/null)"
+      case "$st" in *'"loggedIn": true'*|*'"loggedIn":true'*) break ;; esac
+    done
+    tmux kill-session -t "$LOGIN_TMUX" 2>/dev/null || true
+    printf '%s\n' "${st:-{\"loggedIn\":false\}}"
+    exit 0 ;;
+
+  claude-login-cancel)
+    (( n == 1 )) || deny; ok
+    tmux kill-session -t "$LOGIN_TMUX" 2>/dev/null || true
+    echo cancelled
+    exit 0 ;;
 
   rc-status)
     (( n == 2 )) || deny; valid_dir "$arg1" || deny

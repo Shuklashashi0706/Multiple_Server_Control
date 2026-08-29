@@ -12,6 +12,8 @@ export type Env = 'production' | 'staging' | 'development';
 export function needsStepUp(env: Env | null, verb: StepUpVerb): boolean {
   if (verb === 'rc-start' || verb === 'rc-stop' || verb === 'rc-link' || verb === 'deploy' || verb === 'passkey-register') return true;
   if (verb === 'git-checkout' || verb === 'git-pull') return true;
+  // Logging a server in to a Claude account is at least as sensitive as starting a session on it.
+  if (verb === 'claude-login-start' || verb === 'claude-login-code') return true;
   if (verb === 'pm2-restart') return env === 'production';
   return false;
 }

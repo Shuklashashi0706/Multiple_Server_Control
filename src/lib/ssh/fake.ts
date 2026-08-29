@@ -198,6 +198,18 @@ export class FakeTransport implements Transport {
           ? { stdout: '', stderr: "error: Your local changes to 'src/index.ts' would be overwritten by checkout.\n", code: 1 }
           : ok(`Switched to branch '${arg2}'\n== now on ${arg2} at 1a2b3c4\n`);
       case 'claude-sessions': return ok(sessions(arg1));
+      case 'claude-check':
+        // srv-b pretends to be logged out so the login flow can be exercised without a real server.
+        return ok(JSON.stringify({
+          installed: true, version: '2.1.251 (Claude Code)',
+          loggedIn: server.id !== 'srv-b', authMethod: server.id !== 'srv-b' ? 'claudeai' : 'none',
+          trusted: !arg1.includes('ads_dashboard'),
+        }));
+      case 'claude-login-start':
+        return ok('https://claude.com/cai/oauth/authorize?code=true&client_id=fake&state=fake\n');
+      case 'claude-login-code':
+        return ok(JSON.stringify({ loggedIn: arg1.length >= 20, authMethod: arg1.length >= 20 ? 'claudeai' : 'none' }));
+      case 'claude-login-cancel': return ok('cancelled\n');
       case 'rc-status': return ok(arg1.includes('pulse_mgmt_dashboard') && !arg1.endsWith('_prod') ? 'running\n' : 'stopped\n');
       case 'rc-start': return ok('started\n');
       case 'rc-stop': return ok('stopped\n');

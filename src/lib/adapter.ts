@@ -13,6 +13,7 @@ import { parseGitLog, parsePorcelainV2, type Commit, type GitStatus } from './pa
 import { parseBranches, type Branch } from './parse/branches';
 import { parseClaudeSessions, type ClaudeSession } from './parse/sessions';
 import { parseHostInfo, type HostInfo } from './parse/hostinfo';
+import { parseAuthStatus, parseClaudeCheck, type ClaudeCheck } from './parse/claude';
 
 export type RcState = 'running' | 'stopped' | 'unknown';
 
@@ -34,6 +35,10 @@ export interface ServerAdapter {
   gitBranches(project: string, currentBranch?: string | null): Promise<Branch[]>;
   gitFetch(project: string): Promise<string>;
   claudeSessions(project: string): Promise<ClaudeSession[]>;
+  claudeCheck(project: string): Promise<ClaudeCheck>;
+  claudeLoginStart(): Promise<string>;
+  claudeLoginCode(code: string): Promise<{ loggedIn: boolean; authMethod: string | null }>;
+  claudeLoginCancel(): Promise<void>;
   rcStatus(project: string): Promise<RcState>;
   deployBranches(project: string): Promise<string[]>;
   /** Escape hatch for streaming callers (deploy, log tail) that need the raw exec. */
@@ -83,6 +88,20 @@ export class SshAdapter implements ServerAdapter {
   }
   claudeSessions(project: string) {
     return this.run(cmd.claudeSessions(this.server, project), parseClaudeSessions);
+  }
+  claudeCheck(project: string) {
+    return this.run(cmd.claudeCheck(this.server, project), parseClaudeCheck, 40_000);
+  }
+  /** Starts the login on the server and returns the URL to open on the phone. */
+  claudeLoginStart() {
+    return this.run(cmd.claudeLoginStart(this.server), (s) => s.trim(), 60_000);
+  }
+  /** Pastes the code back and reports whether the server is now logged in. */
+  claudeLoginCode(code: string) {
+    return this.run(cmd.claudeLoginCode(this.server, code), parseAuthStatus, 120_000);
+  }
+  async claudeLoginCancel() {
+    await this.run(cmd.claudeLoginCancel(this.server), () => undefined, 30_000);
   }
   rcStatus(project: string) {
     return this.run(cmd.rcStatus(this.server, project), (s): RcState => {

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import type { ProjectDetail } from '@/lib/status';
 import type { Env } from '@/lib/policy';
 import { bytes, relativeTime, uptime } from './format';
-import { BranchSheet, DeployPanel, DeploySheet, LogsPanel, ProcessSheet, type DeployPick } from './Sheets';
+import { BranchSheet, ClaudeLoginSheet, DeployPanel, DeploySheet, LogsPanel, ProcessSheet, type DeployPick } from './Sheets';
 import { ActionSheets, buildAction, useActionRunner } from './useActionRunner';
 import { PasskeyRequiredError, startDeploy, stepUp } from './client-api';
 import { useClock, usePolling } from './usePolling';
@@ -22,6 +22,7 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
   const [branch, setBranch] = useState<ProjectDetail['branches'][number] | null>(null);
   const [pick, setPick] = useState<DeployPick | null>(null);
   const [panel, setPanel] = useState<{ jobId: string; branch: string } | null>(null);
+  const [login, setLogin] = useState(false);
 
   const inFlight = useRef(false);
   const load = useCallback(async () => {
@@ -78,8 +79,21 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
   const running = d.rc === 'running';
   const g = d.git;
 
+  const needsLogin = d.claude !== null && d.claude.installed && !d.claude.loggedIn;
+
   return (
     <div className="stack">
+      {d.claudeBlocker && (
+        <div className="callout" role="status">
+          <strong>Claude Remote Control will not start here.</strong>
+          <div className="small">{d.claudeBlocker}</div>
+          {needsLogin && (
+            <button type="button" className="btn btn-sm" style={{ marginTop: 10 }} onClick={() => setLogin(true)}>
+              Log in to Claude
+            </button>
+          )}
+        </div>
+      )}
       <div className="summary">
         <div className="summary-row">
           <span className="mono">
@@ -278,6 +292,14 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
             setPick({ server: serverId, project, env, branches: d.deployBranches, current: branch.name });
             setBranch(null);
           }}
+        />
+      )}
+      {login && (
+        <ClaudeLoginSheet
+          server={serverId}
+          onClose={() => { setLogin(false); void load(); }}
+          onDone={() => void load()}
+          stepUp={(verb) => stepUp({ verb, server: serverId })}
         />
       )}
       {logs && <LogsPanel server={serverId} process={logs.process} onClose={() => setLogs(null)} />}

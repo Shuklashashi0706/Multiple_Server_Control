@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { getServer, type Server } from './inventory';
 import { BRANCH_RE, cmd, PM2_NAME_RE, UUID_RE, type Command, type Verb } from './protocol';
 import { adapterFor } from './adapter';
+import { claudeBlocker } from './parse/claude';
 import { getTransport, TransportError } from './ssh';
 import { audit } from './audit';
 import { needsStepUp, verifyStepUp, type StepUpAction } from './stepup';
@@ -84,6 +85,23 @@ async function waitForLink(server: Server, project: string, tries = 15, everyMs 
 }
 
 /**
+ * Work out why no Remote Control link appeared. Checks the things that actually break it — Claude
+ * missing, logged out, or the directory untrusted — and falls back to a description of the state.
+ */
+async function explainNoLink(server: Server, project: string, sessionExisted: boolean): Promise<string> {
+  try {
+    const check = await adapterFor(server).claudeCheck(project);
+    const blocker = claudeBlocker(check, getServer(server.id)?.projects.find((p) => p.name === project)?.dir ?? project);
+    if (blocker) return blocker;
+  } catch {
+    /* fall through to the generic explanation below */
+  }
+  return sessionExisted
+    ? 'A tmux session for this project is already open but is not a Remote Control server — stop it and start a new session.'
+    : 'Claude started but printed no link within 30 seconds. Open the server page to check its Claude login.';
+}
+
+/**
  * Run one mutation on behalf of `email`. `stepUpToken` must be present and valid when the policy
  * requires it. Throws ActionError with an HTTP status for policy failures; transport/wrapper failures
  * are returned as ok:false so the caller can show them.
@@ -121,10 +139,20 @@ export async function runAction(email: string, input: ActionInput, stepUpToken: 
       if (output === 'started' || output === 'running') {
         link = (await waitForLink(server, input.project)) ?? undefined;
       }
+      if (!link) {
+        // Say why rather than "printed no link yet": nearly always login or trust.
+        const why = await explainNoLink(server, input.project, output === 'running');
+        await audit({ email, verb: input.verb, server: input.server, project: target, arg, ok: false, ms: Date.now() - started, detail: why });
+        return { ok: false, ...base, error: why, ms: Date.now() - started };
+      }
     } else if (input.verb === 'rc-link') {
       const out = await execChecked(server, command);
       link = LINK_RE.test(out) ? out : undefined;
-      if (!link) output = 'no link yet';
+      if (!link) {
+        const why = await explainNoLink(server, input.project, true);
+        await audit({ email, verb: input.verb, server: input.server, project: target, arg, ok: false, ms: Date.now() - started, detail: why });
+        return { ok: false, ...base, error: why, ms: Date.now() - started };
+      }
     } else {
       output = await execChecked(server, command, 60_000);
     }
