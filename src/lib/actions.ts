@@ -75,7 +75,11 @@ async function execChecked(server: Server, c: Command, timeoutMs?: number): Prom
 }
 
 /** Poll rc-link until the CLI has printed a link (it takes a few seconds after start). */
-async function waitForLink(server: Server, project: string, tries = 15, everyMs = 2000): Promise<string | null> {
+const LINK_TRIES = 15;
+const LINK_EVERY_MS = 2000;
+export const LINK_WAIT_SECONDS = (LINK_TRIES * LINK_EVERY_MS) / 1000;
+
+async function waitForLink(server: Server, project: string, tries = LINK_TRIES, everyMs = LINK_EVERY_MS): Promise<string | null> {
   for (let i = 0; i < tries; i++) {
     const out = await execChecked(server, cmd.rcLink(server, project));
     if (LINK_RE.test(out)) return out;
@@ -85,33 +89,34 @@ async function waitForLink(server: Server, project: string, tries = 15, everyMs 
 }
 
 /**
- * Work out why no Remote Control link appeared. Checks the things that actually break it — Claude
- * missing, logged out, or the directory untrusted — and falls back to a description of the state.
+ * Explain a missing Remote Control link using only what the server reports: Claude's own refusal if
+ * it has one, otherwise the session's actual output. Never infers a cause — a wrong explanation is
+ * worse than none, because it sends you to fix something that is not broken.
  */
-async function explainNoLink(server: Server, project: string, sessionExisted: boolean): Promise<string> {
+async function explainNoLink(server: Server, project: string, waitedSeconds: number): Promise<string> {
   const a = adapterFor(server);
   const dir = getServer(server.id)?.projects.find((p) => p.name === project)?.dir ?? project;
+  const preamble = `No Remote Control link appeared within ${waitedSeconds} seconds.`;
 
-  // 1. Claude's own reason, if it has one (too old, device not enrolled, logged out, untrusted).
+  // 1. Claude's own words, when it refused outright (too old, device not enrolled, logged out,
+  //    directory untrusted). These name both the cause and the fix, so they beat anything inferred.
   try {
     const blocker = claudeBlocker(await a.claudeCheck(project), dir);
     if (blocker) return blocker;
   } catch {
-    /* fall through — never let a failed check turn into an invented explanation */
+    /* a failed check must never become an invented explanation — fall through to the facts */
   }
 
-  // 2. Otherwise show what the session actually printed, verbatim.
+  // 2. Otherwise: exactly what the session printed, plus the tmux session's name and state.
   try {
     const printed = (await a.rcDiagnose(project)).trim();
-    if (printed) return `The session on ${server.id} printed:\n${printed}`;
-  } catch {
-    /* fall through */
+    if (printed) return `${preamble} The session on ${server.id} reports:\n${printed}`;
+  } catch (e) {
+    return `${preamble} Reading the session's output also failed: ${e instanceof Error ? e.message : String(e)}`;
   }
 
-  // 3. Only if the server told us nothing at all. Says so plainly rather than guessing a cause.
-  return sessionExisted
-    ? `A tmux session for ${project} is open but printed no Remote Control link, and the server gave no reason.`
-    : `Claude started on ${server.id} but printed no link within 30 seconds, and the server gave no reason.`;
+  // 3. Reached only when the server answered with nothing at all. States that, and nothing more.
+  return `${preamble} ${server.id} reported no output for ${project} and gave no reason.`;
 }
 
 /**
@@ -153,8 +158,8 @@ export async function runAction(email: string, input: ActionInput, stepUpToken: 
         link = (await waitForLink(server, input.project)) ?? undefined;
       }
       if (!link) {
-        // Say why rather than "printed no link yet": nearly always login or trust.
-        const why = await explainNoLink(server, input.project, output === 'running');
+        // Report what the server says, not what we suspect.
+        const why = await explainNoLink(server, input.project, LINK_WAIT_SECONDS);
         await audit({ email, verb: input.verb, server: input.server, project: target, arg, ok: false, ms: Date.now() - started, detail: why });
         return { ok: false, ...base, error: why, ms: Date.now() - started };
       }
@@ -162,7 +167,7 @@ export async function runAction(email: string, input: ActionInput, stepUpToken: 
       const out = await execChecked(server, command);
       link = LINK_RE.test(out) ? out : undefined;
       if (!link) {
-        const why = await explainNoLink(server, input.project, true);
+        const why = await explainNoLink(server, input.project, LINK_WAIT_SECONDS);
         await audit({ email, verb: input.verb, server: input.server, project: target, arg, ok: false, ms: Date.now() - started, detail: why });
         return { ok: false, ...base, error: why, ms: Date.now() - started };
       }

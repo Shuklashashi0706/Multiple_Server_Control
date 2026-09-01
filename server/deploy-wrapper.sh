@@ -94,7 +94,24 @@ sys.exit(0 if sys.argv[1] in names else 1)' "$1"
 tmux_name() { local b; b=$(basename "$1"); b=${b//[^A-Za-z0-9_-]/-}; printf 'claude-%s' "${b:0:40}"; }
 # Claude Code keeps transcripts under ~/.claude/projects/<dir with non-alphanumerics -> "-">/
 sessions_dir() { printf '%s/.claude/projects/%s' "$HOME" "$(printf '%s' "$1" | sed 's/[^A-Za-z0-9]/-/g')"; }
-strip_ansi() { sed -E 's/\x1b\[[0-9;?]*[A-Za-z]//g; s/\x1b\][^\x07]*\x07//g'; }
+# Strip terminal control sequences. The sed one-liner this replaces only handled plain CSI colour
+# codes, so recorded pane logs came through full of noise like "[<u[>5u[>4;2m" and "[?2026$p" —
+# unreadable in an error message. Also trims each line so one runaway line cannot flood the UI.
+strip_ansi() {
+  python3 -c '
+import re, sys
+seq = re.compile(
+    r"\x1b\[[0-9;?<>=!]*[ -/]*[@-~]"      # CSI, including private-mode and intermediate bytes
+    r"|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?" # OSC
+    r"|\x1b[PX^_][^\x1b]*(?:\x1b\\)?"      # DCS / SOS / PM / APC
+    r"|\x1b[()][0-9A-B]"                   # charset selection
+    r"|\x1b[=>78NOc]")                     # single-character escapes
+for line in sys.stdin.buffer.read().decode("utf-8", "replace").splitlines():
+    line = seq.sub("", line)
+    line = "".join(c for c in line if c >= " " or c == "\t").rstrip()
+    print(line[:200])
+'
+}
 
 PROMPT_ANSWERER="/usr/local/bin/rc-prompt-answer"
 
@@ -231,10 +248,13 @@ print(json.dumps({
     # the server's own words instead of inventing an explanation.
     (( n == 2 )) || deny; valid_dir "$arg1" || deny
     s=$(tmux_name "$arg1")
+    # Always name the session and its state first, so the dashboard has something true to show even
+    # when the pane is empty — better than reporting "no reason" and leaving nowhere to look.
     if tmux has-session -t "$s" 2>/dev/null; then
+      echo "tmux session $s is running — inspect it with: tmux attach -t $s"
       tmux capture-pane -p -J -t "$s" -S -40 2>/dev/null | strip_ansi | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -12
     else
-      echo "(the tmux session exited)"
+      echo "tmux session $s is not running (it exited or was never started)."
       strip_ansi < "$RC_LOG_DIR/$s.log" 2>/dev/null | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -12
     fi
     exit 0 ;;
