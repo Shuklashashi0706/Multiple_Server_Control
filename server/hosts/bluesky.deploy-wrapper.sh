@@ -99,6 +99,8 @@ tmux_name() { local b; b=$(basename "$1"); b=${b//[^A-Za-z0-9_-]/-}; printf 'cla
 sessions_dir() { printf '%s/.claude/projects/%s' "$HOME" "$(printf '%s' "$1" | sed 's/[^A-Za-z0-9]/-/g')"; }
 strip_ansi() { sed -E 's/\x1b\[[0-9;?]*[A-Za-z]//g; s/\x1b\][^\x07]*\x07//g'; }
 
+PROMPT_ANSWERER="/usr/local/bin/rc-prompt-answer"
+
 # --- dispatch ---------------------------------------------------------------
 read -r -a a <<< "$RAW"
 n=${#a[@]}
@@ -300,9 +302,10 @@ print(json.dumps({
     # A real TTY inside tmux (claude needs one); the pane is recorded with pipe-pane, not a pipe.
     tmux new-session -d -x 300 -y 50 -s "$s" -c "$arg1" "$run"
     tmux pipe-pane -t "$s" -o "cat >> '$RC_LOG_DIR/$s.log'"
-    if [[ "$mode" != new && "$mode" != latest ]]; then
-      # A large resume asks "Resume from summary / full / don't ask"; take the recommended default.
-      nohup bash -c "for i in \$(seq 1 20); do sleep 2; tmux capture-pane -p -t '$s' 2>/dev/null | grep -q 'Resume from summary' && { tmux send-keys -t '$s' Enter; exit 0; }; done" >/dev/null 2>&1 &
+    # Detach fully with setsid: a plain background job dies when sshd closes this channel, which is
+    # why the consent prompt used to sit unanswered and no link ever appeared.
+    if [[ -x "$PROMPT_ANSWERER" ]]; then
+      setsid "$PROMPT_ANSWERER" "$s" </dev/null >/dev/null 2>&1 &
       disown
     fi
     echo started ;;
