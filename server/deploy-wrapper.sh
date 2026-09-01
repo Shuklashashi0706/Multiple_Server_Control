@@ -20,7 +20,9 @@
 #   git-pull    <dir>               -> git pull --ff-only (no merge, no rebase, no restart)
 #   git-checkout <dir> <branch>     -> git checkout <branch>, only if that ref already exists
 #   claude-sessions <dir>           -> JSON list of Claude Code sessions for that directory
-#   claude-check <dir>              -> JSON: is claude installed, logged in, and is <dir> trusted
+#   claude-check <dir>              -> JSON: installed, logged in, trusted, and whether Remote
+#                                      Control is usable (with Claude's own message if it is not)
+#   rc-diagnose <dir>               -> the last lines the session actually printed
 #   claude-login-start              -> starts `claude auth login` in tmux, prints the authorize URL
 #   claude-login-code <code>        -> pastes the code into that session, prints auth status JSON
 #   claude-login-cancel             -> kills the pending login session
@@ -190,7 +192,13 @@ case "$verb" in
       echo '{"installed":false,"loggedIn":false,"trusted":false,"version":null,"authMethod":null}'
       exit 0
     fi
-    AUTH="$(timeout 25 claude auth status 2>/dev/null)" VER="$(claude --version 2>/dev/null | head -1)" DIR="$arg1" \
+    # Ask Claude itself whether Remote Control can run here. On a supported build this prints usage;
+    # otherwise it prints the real reason (too old, device not enrolled, ...) which we pass through
+    # verbatim rather than guessing at it.
+    AUTH="$(timeout 25 claude auth status 2>/dev/null)" \
+    VER="$(claude --version 2>/dev/null | head -1)" \
+    RCHELP="$(timeout 20 claude remote-control --help 2>&1 | head -8)" \
+    DIR="$arg1" \
     python3 -c '
 import json, os
 auth = {}
@@ -201,6 +209,8 @@ try:
     projects = json.load(open(os.path.expanduser("~/.claude.json"))).get("projects", {})
     trusted = bool(projects.get(os.environ["DIR"], {}).get("hasTrustDialogAccepted"))
 except Exception: pass
+rc = (os.environ.get("RCHELP") or "").strip()
+supported = "usage" in rc.lower()
 print(json.dumps({
     "installed": True,
     "version": (os.environ.get("VER") or "").strip() or None,
@@ -209,7 +219,22 @@ print(json.dumps({
     "email": auth.get("email"),
     "plan": auth.get("subscriptionType"),
     "trusted": trusted,
+    "remoteControl": supported,
+    "remoteControlError": None if supported else " ".join(rc.split())[:400] or None,
 }))'
+    exit 0 ;;
+
+  rc-diagnose)
+    # Whatever the session actually printed. Used when no link appeared, so the dashboard can show
+    # the server's own words instead of inventing an explanation.
+    (( n == 2 )) || deny; valid_dir "$arg1" || deny
+    s=$(tmux_name "$arg1")
+    if tmux has-session -t "$s" 2>/dev/null; then
+      tmux capture-pane -p -J -t "$s" -S -40 2>/dev/null | strip_ansi | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -12
+    else
+      echo "(the tmux session exited)"
+      strip_ansi < "$RC_LOG_DIR/$s.log" 2>/dev/null | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -12
+    fi
     exit 0 ;;
 
   claude-login-start)

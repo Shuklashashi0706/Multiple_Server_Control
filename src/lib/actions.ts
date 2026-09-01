@@ -89,16 +89,29 @@ async function waitForLink(server: Server, project: string, tries = 15, everyMs 
  * missing, logged out, or the directory untrusted — and falls back to a description of the state.
  */
 async function explainNoLink(server: Server, project: string, sessionExisted: boolean): Promise<string> {
+  const a = adapterFor(server);
+  const dir = getServer(server.id)?.projects.find((p) => p.name === project)?.dir ?? project;
+
+  // 1. Claude's own reason, if it has one (too old, device not enrolled, logged out, untrusted).
   try {
-    const check = await adapterFor(server).claudeCheck(project);
-    const blocker = claudeBlocker(check, getServer(server.id)?.projects.find((p) => p.name === project)?.dir ?? project);
+    const blocker = claudeBlocker(await a.claudeCheck(project), dir);
     if (blocker) return blocker;
   } catch {
-    /* fall through to the generic explanation below */
+    /* fall through — never let a failed check turn into an invented explanation */
   }
+
+  // 2. Otherwise show what the session actually printed, verbatim.
+  try {
+    const printed = (await a.rcDiagnose(project)).trim();
+    if (printed) return `The session on ${server.id} printed:\n${printed}`;
+  } catch {
+    /* fall through */
+  }
+
+  // 3. Only if the server told us nothing at all. Says so plainly rather than guessing a cause.
   return sessionExisted
-    ? 'A tmux session for this project is already open but is not a Remote Control server — stop it and start a new session.'
-    : 'Claude started but printed no link within 30 seconds. Open the server page to check its Claude login.';
+    ? `A tmux session for ${project} is open but printed no Remote Control link, and the server gave no reason.`
+    : `Claude started on ${server.id} but printed no link within 30 seconds, and the server gave no reason.`;
 }
 
 /**

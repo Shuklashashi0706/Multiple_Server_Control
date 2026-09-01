@@ -206,12 +206,18 @@ export class FakeTransport implements Transport {
           trusted: !arg1.includes('ads_dashboard'),
           email: server.id === 'srv-b' ? null : 'you@example.com',
           plan: server.id === 'srv-b' ? null : 'max',
+          remoteControl: server.id !== 'odysee',
+          remoteControlError: server.id === 'odysee'
+            ? 'Error: Your organization requires Trusted Devices for Remote Control, but this device is not enrolled. Please run /login in Claude Code to enroll this device.'
+            : null,
         }));
       case 'claude-login-start':
         return ok('https://claude.com/cai/oauth/authorize?code=true&client_id=fake&state=fake\n');
       case 'claude-login-code':
         return ok(JSON.stringify({ loggedIn: arg1.length >= 20, authMethod: arg1.length >= 20 ? 'claudeai' : 'none' }));
       case 'claude-login-cancel': return ok('cancelled\n');
+      case 'rc-diagnose':
+        return ok(['(the tmux session exited)', 'Your version of Claude Code is too old for Remote Control.'].join('\n') + '\n');
       case 'rc-status': return ok(arg1.includes('pulse_mgmt_dashboard') && !arg1.endsWith('_prod') ? 'running\n' : 'stopped\n');
       case 'rc-start': return ok('started\n');
       case 'rc-stop': return ok('stopped\n');

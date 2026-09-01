@@ -39,6 +39,7 @@ export interface ServerAdapter {
   claudeLoginStart(): Promise<string>;
   claudeLoginCode(code: string): Promise<{ loggedIn: boolean; authMethod: string | null }>;
   claudeLoginCancel(): Promise<void>;
+  rcDiagnose(project: string): Promise<string>;
   rcStatus(project: string): Promise<RcState>;
   deployBranches(project: string): Promise<string[]>;
   /** Escape hatch for streaming callers (deploy, log tail) that need the raw exec. */
@@ -102,6 +103,10 @@ export class SshAdapter implements ServerAdapter {
   }
   async claudeLoginCancel() {
     await this.run(cmd.claudeLoginCancel(this.server), () => undefined, 30_000);
+  }
+  /** Exactly what the session printed. Never interpreted, only relayed. */
+  rcDiagnose(project: string) {
+    return this.run(cmd.rcDiagnose(this.server, project), (s) => s.trim(), 30_000);
   }
   rcStatus(project: string) {
     return this.run(cmd.rcStatus(this.server, project), (s): RcState => {

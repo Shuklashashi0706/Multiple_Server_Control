@@ -25,6 +25,7 @@ export type Verb =
   | 'claude-login-code'
   | 'claude-login-cancel'
   | 'rc-status'
+  | 'rc-diagnose'
   | 'rc-start'
   | 'rc-link'
   | 'rc-stop'
@@ -148,6 +149,9 @@ export const cmd = {
     return make('claude-login-cancel', [], true);
   },
 
+  rcDiagnose(server: Server, project: string): Command {
+    return make('rc-diagnose', [dirOf(server, project)], false);
+  },
   rcStatus(server: Server, project: string): Command {
     return make('rc-status', [dirOf(server, project)], false);
   },

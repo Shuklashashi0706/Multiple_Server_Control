@@ -8,6 +8,10 @@ export const claudeCheckSchema = z.object({
   /** Which Claude account the server is signed in as. A Remote Control link only opens for it. */
   email: z.string().max(200).nullable().default(null),
   plan: z.string().max(40).nullable().default(null),
+  /** Whether `claude remote-control` can run at all on this build. */
+  remoteControl: z.boolean().default(true),
+  /** Claude's own words when it cannot — passed through, never paraphrased. */
+  remoteControlError: z.string().max(400).nullable().default(null),
   trusted: z.boolean().default(false),
 });
 
@@ -41,6 +45,9 @@ export function parseAuthStatus(stdout: string): { loggedIn: boolean; authMethod
  */
 export function claudeBlocker(c: ClaudeCheck, dir: string): string | null {
   if (!c.installed) return 'Claude Code is not installed on this server.';
+  // Claude's own message wins over anything we could infer — it names the real cause and the fix.
+  if (!c.remoteControl && c.remoteControlError) return c.remoteControlError;
+  if (!c.remoteControl) return 'Claude Code on this server cannot run Remote Control, and gave no reason.';
   if (!c.loggedIn) return 'Claude Code is not logged in on this server.';
   if (!c.trusted) return `Claude Code has not been trusted for this directory. Run once on the server: cd ${dir} && claude`;
   return null;
