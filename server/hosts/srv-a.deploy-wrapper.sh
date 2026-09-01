@@ -291,7 +291,20 @@ print(json.dumps({
     s=$(tmux_name "$arg1"); mode="${arg2:-new}"; label=$(basename "$arg1")
     case "$mode" in
       new)    run="claude remote-control --spawn=same-dir --name '$label'" ;;
-      latest) run="claude remote-control --spawn=same-dir --continue --name '$label'" ;;
+      # "latest" resolves to the newest transcript here and then takes the by-id path, which is the
+      # one that actually works. `--continue` was tried and rejected twice: it cannot be combined
+      # with --spawn, and on its own it answers "No recent session found in this directory" even
+      # when transcripts exist.
+      latest)
+        newest="$(ls -1t "$(sessions_dir "$arg1")"/*.jsonl 2>/dev/null | head -1 || true)"
+        if [[ -z "$newest" ]]; then
+          echo "No Claude sessions have been recorded for this directory yet — start a new one." >&2
+          exit 1
+        fi
+        latest_id="$(basename "$newest" .jsonl)"
+        [[ "$latest_id" =~ $UUID_RE ]] || deny
+        run="claude --resume '$latest_id' --remote-control"
+        ;;
       *)      [[ "$mode" =~ $UUID_RE ]] || deny
               [[ -f "$(sessions_dir "$arg1")/$mode.jsonl" ]] || deny   # must be a session of THIS directory
               run="claude --resume '$mode' --remote-control" ;;
