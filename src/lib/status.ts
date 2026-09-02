@@ -187,6 +187,52 @@ export async function projectDetail(serverId: string, projectName: string): Prom
   };
 }
 
+export interface RunningSession {
+  server: string;
+  serverLabel: string;
+  env: Server['env'];
+  project: string;
+  dir: string;
+}
+
+export interface RunningSessions {
+  sessions: RunningSession[];
+  /** Servers that could not be asked, so an empty list is never mistaken for "nothing running". */
+  unreachable: { server: string; error: string }[];
+  fetchedAt: string;
+}
+
+/**
+ * Every project across every server with a Claude Remote Control session running, so they can be
+ * stopped from one place instead of visiting each project. One rc-status per registered project.
+ */
+export async function runningSessions(): Promise<RunningSessions> {
+  const sessions: RunningSession[] = [];
+  const unreachable: { server: string; error: string }[] = [];
+
+  await Promise.all(
+    servers().map(async (s) => {
+      const a = adapterFor(s);
+      const results = await Promise.allSettled(s.projects.map((p) => a.rcStatus(p.name)));
+      results.forEach((r, i) => {
+        const p = s.projects[i];
+        if (!p) return;
+        if (r.status === 'rejected') {
+          // Report the server once, not once per project.
+          if (!unreachable.some((u) => u.server === s.id)) unreachable.push({ server: s.id, error: describe(r.reason) });
+          return;
+        }
+        if (r.value === 'running') {
+          sessions.push({ server: s.id, serverLabel: serverLabel(s), env: s.env, project: p.name, dir: p.dir });
+        }
+      });
+    }),
+  );
+
+  sessions.sort((a, b) => a.server.localeCompare(b.server) || a.project.localeCompare(b.project));
+  return { sessions, unreachable, fetchedAt: new Date().toISOString() };
+}
+
 /** Test hook. */
 export function _clearStatusCache(): void {
   procCache.clear();

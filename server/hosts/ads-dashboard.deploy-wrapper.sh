@@ -82,6 +82,40 @@ valid_dir() {
 }
 git_dir() { valid_dir "$1" && [[ -d "$1/.git" ]]; }
 
+# Run a git command that talks to the network, in <dir>.
+#
+# Repos cloned over HTTPS have no credential helper in a non-interactive shell, so git dies with
+# "could not read Username for 'https://github.com'". These servers do have an SSH key for the host,
+# so retry the same command once with a per-invocation URL rewrite. Deliberately per-invocation
+# (-c ...) rather than `git config --global url.insteadOf`: a global rewrite would also redirect
+# other developers' HTTPS pulls on this shared box, including repos the key cannot read.
+git_net() {
+  local d="$1"; shift
+  local out rc=0
+  # `|| rc=$?`, not `if ...; then`: an if-statement whose condition fails and has no else returns 0,
+  # so reading $? after fi reports success and a failed fetch is silently swallowed.
+  out="$(GIT_TERMINAL_PROMPT=0 git -C "$d" "$@" 2>&1)" || rc=$?
+  if (( rc == 0 )); then
+    printf '%s\n' "$out"
+    return 0
+  fi
+
+  case "$out" in
+    *"could not read Username"*|*"Authentication failed"*|*"terminal prompts disabled"*)
+      printf '%s\n' "$out"
+      echo "-- no HTTPS credentials on this server; retrying the same command over SSH"
+      rc=0
+      out="$(GIT_TERMINAL_PROMPT=0 git \
+               -c url."git@github.com:".insteadOf="https://github.com/" \
+               -c url."git@gitlab.com:".insteadOf="https://gitlab.com/" \
+               -c url."git@bitbucket.org:".insteadOf="https://bitbucket.org/" \
+               -C "$d" "$@" 2>&1)" || rc=$?
+      ;;
+  esac
+  printf '%s\n' "$out"
+  return "$rc"
+}
+
 # A pm2 process name is accepted only if pm2 is running it right now.
 pm2_known() {
   [[ "$1" =~ $PM2_RE ]] || return 1
@@ -179,14 +213,14 @@ case "$verb" in
 
   git-fetch)
     (( n == 2 )) || deny; git_dir "$arg1" || deny
-    ok; exec git -C "$arg1" fetch --all --prune ;;
+    ok; git_net "$arg1" fetch --all --prune; exit $? ;;
 
   git-pull)
     # Fast-forward only: if the branch has diverged, or the tree is dirty, git refuses and says why.
     # Nothing is installed, built or restarted — the running process keeps serving the old code.
     (( n == 2 )) || deny; git_dir "$arg1" || deny
     ok
-    git -C "$arg1" pull --ff-only 2>&1 || exit 1
+    git_net "$arg1" pull --ff-only || exit 1
     echo "== $(git -C "$arg1" branch --show-current) now at $(git -C "$arg1" rev-parse --short HEAD)"
     exit 0 ;;
 
@@ -379,9 +413,9 @@ print(json.dumps({
         # Otherwise: code-only deploy. No install, no build — add a deploy.sh for those.
         echo "== $(basename "$arg1"): no deploy.sh — code-only deploy (fetch, checkout, pull --ff-only, pm2 restart)"
         run() { echo "+ $*"; "$@"; }
-        run git fetch --all --prune
+        echo "+ git fetch --all --prune"; git_net "$arg1" fetch --all --prune
         run git checkout "$arg2"
-        run git pull --ff-only
+        echo "+ git pull --ff-only";     git_net "$arg1" pull --ff-only
         # Restart every pm2 process whose working directory is at or under this repo.
         mapfile -t procs < <(pm2 jlist 2>/dev/null | python3 -c '
 import sys, json, os

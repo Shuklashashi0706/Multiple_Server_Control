@@ -318,3 +318,8 @@ h2 { font-size: 1.1rem; }
   color: #fff; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.02em; text-align: center;
 }
 .demo-banner strong { letter-spacing: 0.12em; }
+
+/* Cross-server Claude session list */
+.claude-link { margin-top: 14px; display: flex; align-items: center; justify-content: center; text-decoration: none; }
+.session-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 0; }
+.session-link { display: grid; min-width: 0; gap: 1px; text-decoration: none; color: inherit; }
