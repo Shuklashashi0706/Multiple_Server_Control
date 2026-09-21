@@ -26,6 +26,8 @@ export const seed = {
         { name: 'pulse-mgmt-dashboard', dir: '/root/home/pulse_mgmt_dashboard', deployBranches: ['dev'] },
         { name: 'pulse-mgmt-dashboard-prod', dir: '/root/home/pulse_mgmt_dashboard_prod', deployBranches: ['main'] },
         { name: 'img-eval-ai-agent', dir: '/root/home/img_eval_ai_agent', deployBranches: ['main'] },
+        { name: 'demo-test-pulse-mgmt-db', dir: '/root/home/demo_test_pulse_mgmt_db', deployBranches: [] },
+        { name: 'demo-pulse-mgmt-db', dir: '/root/home/demo_pulse_mgmt_db', deployBranches: [] },
       ],
     },
     {
