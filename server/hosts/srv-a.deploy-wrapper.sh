@@ -42,7 +42,7 @@ set -euo pipefail
 # ---------- per-server inventory: GENERATED for srv-a (localhost) by scripts/gen-wrappers.mjs ----------
 # Deployable directories and their allowed branches. Everything else the dashboard can do is
 # limited by ALLOWED_ROOTS / ALLOWED_DIRS below instead, and needs no entry here.
-declare -A DEPLOY_BRANCHES=( ['/root/home/feed_apis']='testmain' ['/root/home/pulse_mgmt_dashboard']='dev' ['/root/home/pulse_mgmt_dashboard_prod']='main' ['/root/home/img_eval_ai_agent']='main' )
+declare -A DEPLOY_BRANCHES=( ['/root/home/feed_apis']='testmain' ['/root/home/img_eval_ai_agent']='main' )
 # Registered project directories outside the standard roots, permitted by exact path only.
 ALLOWED_DIRS=()
 # ---------------------------------------------------------------------------
