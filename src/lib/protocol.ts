@@ -31,6 +31,8 @@ export type Verb =
   | 'rc-stop'
   | 'deploy-branches'
   | 'deploy'
+  | 'run-command'
+  | 'list-folders'
   | 'host-info';
 
 export interface Command {
@@ -47,6 +49,8 @@ export const DIR_RE = /^\/[A-Za-z0-9._\/-]+$/;
 export const BRANCH_RE = /^[A-Za-z0-9._\/-]{1,128}$/;
 /** OAuth code pasted back from the Claude login page. No spaces, nothing tmux could read as a key. */
 export const LOGIN_CODE_RE = /^[A-Za-z0-9._~#/+=-]{8,512}$/;
+
+export const MAX_COMMAND_CHARS = 8000;
 
 export type SessionChoice = 'new' | 'latest' | string;
 
@@ -84,6 +88,10 @@ export const cmd = {
   // --- server-wide ---
   hostInfo(_server: Server): Command {
     return make('host-info', [], false);
+  },
+  /** Git folders the wrapper would accept, for the "add a folder" list. */
+  listFolders(_server: Server): Command {
+    return make('list-folders', [], false);
   },
   pm2List(_server: Server): Command {
     return make('pm2-list', [], false);
@@ -167,6 +175,19 @@ export const cmd = {
   },
   rcStop(server: Server, project: string): Command {
     return make('rc-stop', [dirOf(server, project)], true);
+  },
+
+  /**
+   * The one verb that carries free text: a command the user typed, run by bash on the server. It
+   * travels base64-encoded so nothing in it is interpreted on the way. The wrapper refuses it unless
+   * that server has been opted in (/etc/server-control/allow-run).
+   */
+  runCommand(server: Server, project: string | undefined, command: string): Command {
+    if (!command.trim() || command.length > MAX_COMMAND_CHARS || command.includes('\0')) {
+      throw new ProtocolError(`command must be 1 to ${MAX_COMMAND_CHARS} characters`);
+    }
+    const text = Buffer.from(command.replace(/\r\n?/g, '\n'), 'utf8').toString('base64');
+    return make('run-command', [text, project === undefined ? '-' : dirOf(server, project)], true);
   },
 
   // --- deploy: allowlisted in the registry AND in the server's wrapper ---

@@ -1,10 +1,8 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { guard, jsonError } from '@/lib/http';
+import { checkStepUp, guard, jsonError } from '@/lib/http';
 import { getServer } from '@/lib/inventory';
 import { ProtocolError } from '@/lib/protocol';
-import { verifyStepUp } from '@/lib/stepup';
-import { devBypass } from '@/lib/session';
 import { activeDeploys, DeployBusyError, startDeploy } from '@/lib/deploys';
 import { audit } from '@/lib/audit';
 
@@ -37,8 +35,8 @@ export async function POST(req: Request) {
   const server = getServer(serverId);
   if (!server) return jsonError(400, `unknown server "${serverId}"`);
 
-  if (!devBypass()) {
-    const check = verifyStepUp(req.headers.get('x-step-up'), g.user.email, { verb: 'deploy', server: serverId, target: project, arg: branch });
+  {
+    const check = checkStepUp(req, g.user, { verb: 'deploy', server: serverId, target: project, arg: branch });
     if (!check.ok) {
       await audit({ email: g.user.email, verb: 'deploy', server: serverId, project, arg: branch, ok: false, detail: `step-up ${check.reason}` });
       return jsonError(403, `Face ID required (${check.reason})`);

@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import type { ProcessList, ProjectList } from '@/lib/status';
 import type { Env } from '@/lib/policy';
+import { FolderSheet } from './FolderSheet';
 import { bytes, relativeTime, uptime } from './format';
 import { LogsPanel, ProcessSheet } from './Sheets';
-import { ActionSheets, buildAction, useActionRunner } from './useActionRunner';
+import { ActionSheets, buildAction, restartDetail, useActionRunner } from './useActionRunner';
 import { useClock, usePolling } from './usePolling';
 
 const PROCESS_POLL_MS = 15_000;
@@ -94,9 +96,12 @@ function Freshness({ at, onRefresh }: { at: string; onRefresh: () => void }) {
   );
 }
 
-export function ServerSections({ serverId, env, projectCount }: { serverId: string; env: Env; projectCount: number }) {
+export function ServerSections({ serverId, serverName, env, projectCount }: { serverId: string; serverName: string; env: Env; projectCount: number }) {
+  const router = useRouter();
+  const [picking, setPicking] = useState(false);
   const [logs, setLogs] = useState<{ process: string } | null>(null);
   const [proc, setProc] = useState<ProcessList['processes'][number] | null>(null);
+  const [sameName, setSameName] = useState(1);
   const [token, setToken] = useState(0);
   const bump = useCallback(() => setToken((k) => k + 1), []);
   const runner = useActionRunner(bump);
@@ -120,7 +125,7 @@ export function ServerSections({ serverId, env, projectCount }: { serverId: stri
               <ul className="procs">
                 {d.processes.map((p) => (
                   <li key={p.id}>
-                    <button type="button" className="row-btn proc" onClick={() => setProc(p)}>
+                    <button type="button" className="row-btn proc" onClick={() => { setSameName(d.processes.filter((q) => q.name === p.name).length); setProc(p); }}>
                       <span className={`dot ${statusClass(p.status)}`} aria-hidden="true" />
                       <span className="proc-name">{p.name}</span>
                       <span className="proc-meta mono">
@@ -145,11 +150,9 @@ export function ServerSections({ serverId, env, projectCount }: { serverId: stri
         url={`/api/servers/${serverId}/projects`}
         pollMs={PROJECT_POLL_MS}
         refreshToken={token}
-        render={(d) =>
-          d.projects.length === 0 ? (
-            <p className="muted small">No projects registered on this server yet.</p>
-          ) : (
+        render={(d) => (
             <>
+              {d.projects.length === 0 && <p className="muted small">No projects added on this server yet.</p>}
               <ul className="projects">
                 {d.projects.map((p) => (
                   <li key={p.name}>
@@ -177,19 +180,23 @@ export function ServerSections({ serverId, env, projectCount }: { serverId: stri
                   </li>
                 ))}
               </ul>
+              <button type="button" className="btn btn-block btn-accent" onClick={() => setPicking(true)}>Add or remove folders</button>
               <Freshness at={d.fetchedAt} onRefresh={bump} />
             </>
-          )
-        }
+        )}
       />
 
+      {picking && (
+        <FolderSheet serverId={serverId} serverName={serverName} onClose={() => setPicking(false)} onChanged={() => { bump(); router.refresh(); }} />
+      )}
       {proc && (
         <ProcessSheet
           p={proc}
+          sameName={sameName}
           onClose={() => setProc(null)}
           onLogs={() => { setLogs({ process: proc.name }); setProc(null); }}
           onRestart={() => {
-            runner.setPending(buildAction({ verb: 'pm2-restart', server: serverId, target: proc.name, env, title: `Restart ${proc.name}` }));
+            runner.setPending(buildAction({ verb: 'pm2-restart', server: serverId, target: proc.name, env, title: `Restart ${proc.name}`, detail: restartDetail(proc.name, serverId, env, sameName) }));
             setProc(null);
           }}
         />

@@ -181,6 +181,11 @@ export class FakeTransport implements Transport {
     switch (verb) {
       case 'host-info':
         return ok(`hostname=${server.id}\nip=${server.publicIp ?? '203.0.113.9'}\nos=Ubuntu 24.04 LTS\nkernel=6.8.0-generic\nuptime=up 3 weeks\n`);
+      case 'list-folders': {
+        const now = Math.floor(Date.now() / 1000);
+        const extra = ['feed_apis_demo', 'graph_db', 'membrane_frontend'].map((n) => `/root/home/${n}`);
+        return ok([...server.projects.map((p) => p.dir), ...extra].map((d, i) => `${now - i * 86400}.5\t${d}`).join('\n') + '\n');
+      }
       case 'pm2-list': return ok(pm2List(server));
       case 'pm2-restart': return ok(`[PM2] Applying action restartProcessId on app [${arg1}]\n`);
       case 'pm2-logs': return ok(fakeLog(arg1).join('\n') + '\n');
@@ -226,6 +231,13 @@ export class FakeTransport implements Transport {
           ? 'https://claude.ai/code?environment=env_01LVjQWgE41PgCjj7h7QJKZx\n'
           : 'https://claude.ai/code/session_013jXUwMt8jUnu9qJxV1qcEF\n');
       case 'deploy-branches': return ok((project?.deployBranches ?? []).join('\n') + '\n');
+      case 'run-command': {
+        const text = Buffer.from(arg1, 'base64').toString('utf8');
+        const say = (s: string) => opts.onData?.(s, 'stdout');
+        say(`(demo) would run in ${arg2}:\n${text}\n`);
+        if (text.includes('sleep')) while (!opts.signal?.aborted) await sleep(50);
+        return { stdout: '', stderr: '', code: text.includes('false') ? 1 : 0 };
+      }
       case 'deploy': return fakeDeploy(arg1, arg2, opts);
       default: return { stdout: '', stderr: 'denied\n', code: 1 };
     }

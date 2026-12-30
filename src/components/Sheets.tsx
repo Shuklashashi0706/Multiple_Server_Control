@@ -13,7 +13,7 @@ interface SheetActionLike {
   detail: string;
 }
 
-function Sheet({ children, onClose, label }: { children: React.ReactNode; onClose: () => void; label: string }) {
+export function Sheet({ children, onClose, label }: { children: React.ReactNode; onClose: () => void; label: string }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', onKey);
@@ -49,10 +49,11 @@ export function ConfirmSheet({ action, stepUp, busy, onCancel, onConfirm }: { ac
       {action.verb === 'git-checkout' && (
         <p className="muted small">Switches the files on disk. Nothing is installed, built or restarted.</p>
       )}
+      {stepUp && <p className="muted small">Asks for Face ID once per sign-in.</p>}
       <div className="sheet-actions">
         <button type="button" className="btn" onClick={onCancel} disabled={busy}>Cancel</button>
         <button type="button" className={`btn btn-primary ${action.env === 'production' ? 'btn-prod' : ''}`} onClick={onConfirm} disabled={busy}>
-          {busy ? 'Working…' : stepUp ? 'Confirm with Face ID' : 'Confirm'}
+          {busy ? 'Working…' : 'Confirm'}
         </button>
       </div>
     </Sheet>
@@ -116,7 +117,7 @@ export function DeploySheet({ pick, busy, onCancel, onConfirm }: { pick: DeployP
       <div className="sheet-actions">
         <button type="button" className="btn" onClick={onCancel} disabled={busy}>Cancel</button>
         <button type="button" className={`btn btn-primary ${pick.env === 'production' ? 'btn-prod' : ''}`} onClick={() => onConfirm(branch)} disabled={busy || !branch}>
-          {busy ? 'Starting…' : 'Deploy with Face ID'}
+          {busy ? 'Starting…' : 'Deploy'}
         </button>
       </div>
     </Sheet>
@@ -125,11 +126,12 @@ export function DeploySheet({ pick, busy, onCancel, onConfirm }: { pick: DeployP
 
 interface DoneInfo { status: 'succeeded' | 'failed'; exitCode: number | null; ms: number; error?: string }
 
-export function DeployPanel({ jobId, project, branch, onClose }: { jobId: string; project: string; branch: string; onClose: () => void }) {
+export function DeployPanel({ jobId, project, branch, onClose, title, onStop }: { jobId: string; project: string; branch: string; onClose: () => void; /** Set for a command instead of a deploy. */ title?: string; onStop?: () => Promise<void> }) {
   const [lines, setLines] = useState<string[]>([]);
   const [done, setDone] = useState<DoneInfo | null>(null);
   const [startedAt, setStartedAt] = useState<string | null>(null);
   const [lost, setLost] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   const [, setTick] = useState(0);
   const box = useRef<HTMLPreElement>(null);
   const stick = useRef(true);
@@ -161,10 +163,10 @@ export function DeployPanel({ jobId, project, branch, onClose }: { jobId: string
   const state = done ? done.status : lost ? 'reconnecting' : 'running';
 
   return (
-    <Sheet onClose={onClose} label={`Deploy ${project}`}>
+    <Sheet onClose={onClose} label={title ?? `Deploy ${project}`}>
       <div className="deploy-head">
         <div>
-          <h2 className="sheet-title">Deploy {project} <span className="mono muted">→ {branch}</span></h2>
+          <h2 className="sheet-title">{title ?? <>Deploy {project} <span className="mono muted">→ {branch}</span></>}</h2>
           <div className="small muted">{elapsedS}s{done && done.exitCode !== null ? ` · exit ${done.exitCode}` : ''}</div>
         </div>
         <span className={`pill pill-${state}`}>{state}</span>
@@ -174,9 +176,27 @@ export function DeployPanel({ jobId, project, branch, onClose }: { jobId: string
         className="deploy-log"
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}
       >
-        {lines.length === 0 ? 'waiting for output…' : lines.map((l) => l ?? '').join('\n')}
+        {lines.length === 0 ? (done ? '(no output)' : 'waiting for output…') : lines.map((l) => l ?? '').join('\n')}
       </pre>
       {done?.error && <p className="small" style={{ color: 'var(--bad)' }}>{done.error}</p>}
+      {note && <p className="small muted">{note}</p>}
+      {onStop && (
+        <div className="sheet-actions">
+          <button
+            type="button"
+            className="btn"
+            disabled={lines.length === 0}
+            onClick={async () => {
+              try { await navigator.clipboard.writeText(lines.join('\n')); setNote('Output copied.'); } catch { setNote('Could not copy.'); }
+            }}
+          >
+            Copy output
+          </button>
+          <button type="button" className="btn" disabled={done !== null} onClick={() => { setNote('Stopping…'); onStop().then(() => setNote(null), (e: Error) => setNote(e.message)); }}>
+            Stop
+          </button>
+        </div>
+      )}
       <button type="button" className="btn btn-block" onClick={onClose}>{done ? 'Close' : 'Close (keeps running)'}</button>
     </Sheet>
   );
@@ -274,11 +294,14 @@ export function ProcessSheet({
   onLogs,
   onRestart,
   onClose,
+  sameName = 1,
 }: {
   p: { name: string; id: number; status: string; pid: number | null; uptimeMs: number | null; memoryBytes: number | null; cpu: number | null; restarts: number; cwd: string | null };
   onLogs: () => void;
   onRestart: () => void;
   onClose: () => void;
+  /** How many processes share this name; pm2 restarts all of them together. */
+  sameName?: number;
 }) {
   return (
     <Sheet onClose={onClose} label={p.name}>
@@ -292,6 +315,7 @@ export function ProcessSheet({
         <div><dt>pm2 id / pid</dt><dd className="mono">#{p.id} / {p.pid ?? '—'}</dd></div>
       </dl>
       {p.cwd && <p className="muted small mono breakall">{p.cwd}</p>}
+      {sameName > 1 && <p className="warn-text small">{sameName} processes are named {p.name}. Restart restarts all of them.</p>}
       <div className="sheet-actions">
         <button type="button" className="btn" onClick={onLogs}>Logs</button>
         <button type="button" className="btn btn-primary" onClick={onRestart}>Restart</button>
@@ -338,7 +362,7 @@ export function BranchSheet({
       <div className="sheet-actions">
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={branch.current} onClick={onCheckout}>
-          Check out with Face ID
+          Check out
         </button>
       </div>
       {deployable && !branch.current && (
@@ -423,6 +447,9 @@ export function ClaudeLoginSheet({
             Runs <code>claude auth login</code> on the server and gives you a link to authorize. The
             login belongs to the server, so every project on it is covered.
           </p>
+          <p className="warn-text small">
+            Signing in to a different account stops the Claude sessions running on this server.
+          </p>
           {error && <p className="small" style={{ color: 'var(--bad)' }}>{error}</p>}
           <div className="sheet-actions">
             <button type="button" className="btn" onClick={cancel} disabled={busy}>Cancel</button>
@@ -462,7 +489,7 @@ export function ClaudeLoginSheet({
           <div className="sheet-actions">
             <button type="button" className="btn" onClick={cancel} disabled={busy}>Cancel</button>
             <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || code.trim().length < 8}>
-              {busy ? 'Verifying…' : 'Finish with Face ID'}
+              {busy ? 'Verifying…' : 'Finish'}
             </button>
           </div>
         </>

@@ -1,12 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { ProjectDetail } from '@/lib/status';
 import type { Env } from '@/lib/policy';
 import { bytes, relativeTime, uptime } from './format';
 import { BranchSheet, ClaudeLoginSheet, DeployPanel, DeploySheet, LogsPanel, ProcessSheet, type DeployPick } from './Sheets';
-import { ActionSheets, buildAction, useActionRunner } from './useActionRunner';
+import { CommandPanel } from './CommandPanel';
+import { ActionSheets, buildAction, restartDetail, useActionRunner } from './useActionRunner';
 import { PasskeyRequiredError, startDeploy, stepUp } from './client-api';
 import { useClock, usePolling } from './usePolling';
 
@@ -79,6 +81,8 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
   const running = d.rc === 'running';
   const g = d.git;
 
+  const sameName = d.processes.filter((p) => p.name === proc?.name).length;
+
   const needsLogin = d.claude !== null && d.claude.installed && !d.claude.loggedIn;
 
   return (
@@ -92,6 +96,14 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
               Log in to Claude
             </button>
           )}
+        </div>
+      )}
+      {d.claudeLoginWarning && (
+        <div className="callout" role="status">
+          <div className="small">{d.claudeLoginWarning}</div>
+          <button type="button" className="btn btn-sm" style={{ marginTop: 10 }} onClick={() => setLogin(true)}>
+            Log in to Claude
+          </button>
         </div>
       )}
       <div className="summary">
@@ -170,6 +182,16 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
         )}
       </div>
 
+      {d.processes.length === 0 && !d.processesError && (
+        <section>
+          <h2 className="section-h">Processes</h2>
+          <p className="muted small">
+            pm2 runs nothing from this folder, so there is nothing to restart here. Every pm2 process on
+            this server is listed on the <Link href={`/s/${serverId}`}>server page</Link>.
+          </p>
+        </section>
+      )}
+
       {d.processes.length > 0 && (
         <section>
           <h2 className="section-h">Processes</h2>
@@ -190,6 +212,8 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
           </ul>
         </section>
       )}
+
+      <CommandPanel serverId={serverId} env={env} project={project} />
 
       {d.commits.length > 0 && (
         <section>
@@ -281,10 +305,11 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
       {proc && (
         <ProcessSheet
           p={proc}
+          sameName={sameName}
           onClose={() => setProc(null)}
           onLogs={() => { setLogs({ process: proc.name }); setProc(null); }}
           onRestart={() => {
-            runner.setPending(buildAction({ verb: 'pm2-restart', server: serverId, target: proc.name, env, title: `Restart ${proc.name}` }));
+            runner.setPending(buildAction({ verb: 'pm2-restart', server: serverId, target: proc.name, env, title: `Restart ${proc.name}`, detail: restartDetail(proc.name, serverId, env, sameName) }));
             setProc(null);
           }}
         />

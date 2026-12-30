@@ -26,11 +26,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return verified && isAllowedEmail(email);
     },
     jwt({ token, profile }) {
+      // `profile` is present only at sign-in, so sid identifies one sign-in (see lib/stepup.ts).
+      if (profile) token.sid = crypto.randomUUID();
       if (profile?.email) token.email = profile.email;
       return token;
     },
     session({ session, token }) {
       if (token.email) session.user.email = token.email;
+      if (typeof token.sid === 'string') (session as { sid?: string }).sid = token.sid;
       return session;
     },
   },

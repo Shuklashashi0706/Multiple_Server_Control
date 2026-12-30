@@ -8,6 +8,8 @@ export const claudeCheckSchema = z.object({
   /** Which Claude account the server is signed in as. A Remote Control link only opens for it. */
   email: z.string().max(200).nullable().default(null),
   plan: z.string().max(40).nullable().default(null),
+  /** When the sign-in ends (Claude Code 2.1.318+); null when the server does not say. */
+  loginExpiresAt: z.string().max(40).nullable().default(null),
   /** Whether `claude remote-control` can run at all on this build. */
   remoteControl: z.boolean().default(true),
   /** Claude's own words when it cannot — passed through, never paraphrased. */
@@ -24,6 +26,11 @@ export function parseClaudeCheck(stdout: string): ClaudeCheck {
   return claudeCheckSchema.parse(JSON.parse(t.slice(t.indexOf('{'))));
 }
 
+/** The sign-in link Claude prints. Its host has moved between claude.com and claude.ai. */
+export function isLoginUrl(url: string): boolean {
+  return /^https:\/\/claude\.(ai|com)\/[A-Za-z0-9./_-]*oauth\/authorize\?\S+$/.test(url);
+}
+
 /** Parse `claude auth status --json`, which the wrapper echoes after a login attempt. */
 export function parseAuthStatus(stdout: string): { loggedIn: boolean; authMethod: string | null } {
   const i = stdout.indexOf('{');
@@ -37,6 +44,19 @@ export function parseAuthStatus(stdout: string): { loggedIn: boolean; authMethod
   } catch {
     return { loggedIn: false, authMethod: null };
   }
+}
+
+const WARN_DAYS = 7;
+
+/** A warning when the server's Claude sign-in has ended or ends within a week, else null. */
+export function loginExpiryWarning(c: ClaudeCheck, now: number = Date.now()): string | null {
+  if (!c.loggedIn || !c.loginExpiresAt) return null;
+  const at = Date.parse(c.loginExpiresAt);
+  if (Number.isNaN(at)) return null;
+  const day = new Date(at).toISOString().slice(0, 10);
+  if (at <= now) return `Claude reports that this server's sign-in ended on ${day}. Sign in again.`;
+  const days = Math.ceil((at - now) / 86_400_000);
+  return days <= WARN_DAYS ? `This server's Claude sign-in ends in ${days} day${days === 1 ? '' : 's'} (${day}). Sign in again before then.` : null;
 }
 
 /**

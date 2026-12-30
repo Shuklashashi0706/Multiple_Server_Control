@@ -2,7 +2,7 @@
 
 A single, phone-first web dashboard for operating several remote development servers: pm2 process status and restarts, git state, deploys, and starting/stopping persistent Claude Code Remote Control sessions.
 
-Status: built and running at `https://srvr-a-65-109-28-34.taild1eed0.ts.net`. Phases 1–4 done (read-only status, mutations with Face ID, deploys, logs); phase 5 reshaped the UI around a server list, per-server pages and a curated project registry.
+Status: built and running at `https://srvr-a-65-109-28-34.taild1eed0.ts.net`. All five phases are done: read-only status, mutations with Face ID, deploys, logs, and a UI built around a server list, per-server pages and a curated project registry. Later additions are listed in `PHASES.md`.
 
 ---
 
@@ -32,7 +32,7 @@ Three problems follow from that:
 - Not a monitoring or alerting system. PM2 Plus, Netdata, or Grafana do that better.
 - Not multi-user. Single operator, no roles, no permissions model.
 - Not a CI/CD system. It triggers deploys, it does not orchestrate pipelines.
-- No in-app terminal. Remote Control gives an agent with shell access; that is enough. See section 3.
+- No interactive terminal. There is a one-shot *Run a command* panel instead. See section 3.
 
 ---
 
@@ -72,13 +72,19 @@ Tailscale is a private WireGuard mesh. Every device on it gets a stable private 
 Here it does three jobs:
 
 - (Optional, currently not done: servers close port 22 to the internet. Kept public because other developers use these servers; the forced-command wrapper is then the control that bounds a stolen dashboard key.)
-- The dashboard has no public URL. `tailscale serve` exposes it on `dashboard.tailnet.ts.net` with a valid HTTPS certificate, which the PWA needs for its service worker.
+- The dashboard has no public URL. `tailscale serve` exposes it on `srvr-a-65-109-28-34.taild1eed0.ts.net` with a valid HTTPS certificate, which the PWA needs for its service worker.
 - ACLs restrict the dashboard host to port 22 on the servers, and the phone to port 443 on the dashboard host, and nothing else.
 
 ### Inventory — a runtime registry
 
 `DATA_DIR/inventory.json`, validated with zod, **read at runtime**: adding a server or a project needs no
 rebuild and no redeploy. `servers.config.ts` only seeds the file on first boot.
+
+Servers are added by hand. Projects are added and removed from the phone: *Add or remove folders* on a server page
+searches the git folders that server's wrapper allows (`list-folders`, up to three levels below its roots).
+Removing one only takes it off the list. A project added this way can deploy only the branches the installed
+wrapper already allows for that folder, which is normally none. A new folder directly under `/root` still has to be added by hand,
+because the wrapper permits those by exact path.
 
 Projects are the handful you actually work on, not every git repo on the box — these are shared servers and
 most directories belong to someone else. pm2 processes are *not* listed in the registry: they are discovered
@@ -97,63 +103,73 @@ live, so the server page shows all of them and any of them can be restarted or h
 ```
 
 `deployBranches` is the one thing that is deliberately not self-service: a project is deployable only if it is
-listed here **and** `npm run wrappers` has been re-run and the wrapper reinstalled on that server.
+listed here **and** `npm run wrappers` has been re-run and the wrapper reinstalled on that server. Generate from the
+live registry on the dashboard host, not a stale local copy (`SETUP.md` C5).
 
 ### Navigation
 
-Three levels, each costing only what its screen shows:
+Three levels plus one cross-server list, each costing only what its screen shows:
 
 | Screen | Cost |
 |---|---|
 | `/` — one row per server: name and public IP | registry only, no network |
 | `/s/<server>` — Processes and Projects, each collapsed | 1 SSH call on opening Processes, 2 per project on opening Projects |
-| `/s/<server>/<project>` — git, branches, commits, Claude sessions, deploy, logs | 6 calls |
+| `/s/<server>/<project>` — git, branches, commits, Claude sessions, deploy, logs | 7 calls |
+| `/claude` — every running Claude session on every server, with Link and Stop | 1 call per registered project |
 
 Open sections poll every 15–30 s while the tab is visible, pause when the phone locks, and refresh immediately
 on unlock. Every screen also has an explicit *refresh now*.
 
-
 ### Features
 
-**Status (read-only, one poll per server):**
+**Status (read-only):**
 
 - pm2: `pm2 jlist` → name, id, state, uptime, restarts, memory, CPU.
-- git per project: `git -C <dir> status --porcelain=v2 --branch` (branch, ahead/behind, dirty count) and `git -C <dir> log -5 --format='%h%x1f%an%x1f%ar%x1f%s'` (last 5 commits).
-- Remote Control per project: `tmux has-session -t <tmux>` → running / stopped, plus the current link if running.
-- Claude sessions per project: Claude Code keeps one transcript per session at `~/.claude/projects/<project dir with non-alphanumerics → "-">/<session-id>.jsonl`; there is no CLI to list them. `server/claude-sessions.mjs` reads that directory and returns the newest 20 as JSON: id, title (Claude's summary if present, else the first prompt), last active, git branch, turn count. Shown as an expandable list in the project card.
+- git per project: `git -C <dir> status --porcelain=v2 --branch` (branch, ahead/behind, dirty count) and `git -C <dir> log -5 --format='%H%x1f%h%x1f%an%x1f%at%x1f%s'` (last 5 commits).
+- Remote Control per project: `tmux has-session -t <tmux>` → running / stopped. The link is fetched separately, behind Face ID.
+- Claude sessions per project: Claude Code keeps one transcript per session at `~/.claude/projects/<project dir with non-alphanumerics → "-">/<session-id>.jsonl`; there is no CLI to list them. `server/claude-sessions.mjs` reads that directory and returns the newest 20 as JSON: id, title (Claude's summary if present, else the first prompt), last active, git branch, turn count. Shown as a list on the project page.
 
-Polling is on demand from the client every 15–30 s with a short server-side cache, so a closed phone generates no traffic.
+Polling is on demand from the client every 15–30 s, so a closed phone generates no traffic. The process list also has a 10 s server-side cache.
 
-**pm2 restart.** `pm2 restart <name>` where `<name>` must equal `projects[].pm2`. The numeric id is displayed for reference but never accepted as input: ids are reassigned after `pm2 delete` / `pm2 resurrect`, and an integer from the client is unvalidated input.
+**pm2 restart.** `pm2 restart <name>` where `<name>` must appear in the live `pm2 jlist`, checked by the wrapper; it does not have to belong to a registered project. Processes that share a name all restart together, and the dashboard says so first. A project page lists only processes running from that folder; if there are none, there is nothing to restart and the page says that. The numeric id is displayed for reference but never accepted as input: ids are reassigned after `pm2 delete` / `pm2 resurrect`, and an integer from the client is unvalidated input.
 
-**git fetch.** Explicit button, since it is a network operation. Not run on every poll.
+**git fetch, pull, checkout.** Each is an explicit button; none runs on a poll. Pull is `--no-rebase --ff-only`: local edits are kept, and git refuses if an incoming commit touches an edited file. Checkout accepts only a branch that already exists locally or on origin. Neither installs, builds or restarts anything, but both need Face ID because they change the code the next restart will run. The ahead/behind counts are only as fresh as the last fetch, so a pull can bring in commits the count did not show.
+
+Network git commands that fail for lack of HTTPS credentials are retried once over SSH, for that command only. A global `url.insteadOf` would affect other developers on these shared servers.
 
 **Claude Code Remote Control.** Verified against the official docs (`code.claude.com/docs/en/remote-control`):
 
-- Server mode: `claude remote-control --name <project>`. Prints `https://claude.ai/code/<session-id>`. No JSON output mode, so the URL is parsed with a regex.
+- Server mode: `claude remote-control`. There is no JSON output mode, so the link is parsed from the output with a regex.
 - Stop: Ctrl-C. If the process dies, the session goes offline; hence tmux.
 - Prerequisites on each server: `claude auth login` with a Pro/Max/Team subscription (API keys are not supported); each project dir trusted once interactively; the telemetry-disabling env vars must not be set.
 - Permission prompts are forwarded to the phone and can be approved there. Server mode exits after roughly 10 minutes of network outage.
 
-Three ways to start, chosen from the session list in the card. Verified live on the servers 2026-08-27 (Claude Code 2.1.24x):
+Three ways to start, chosen on the project page:
 
 ```
 New       claude remote-control --spawn=same-dir --name <project>
-Latest    claude remote-control --spawn=same-dir --continue --name <project>
+Latest    claude --resume <newest session-id in that directory> --remote-control
 Specific  claude --resume <session-id> --remote-control
 ```
 
+- *Latest* is resolved by the wrapper from the newest transcript. `--continue` does not work here: it cannot be combined with `--spawn`, and on its own it reports no recent session even when transcripts exist.
 - `--spawn=same-dir` answers a one-time "spawn mode" question newer versions ask in server mode; without it the process waits at that prompt forever.
 - Server mode prints an **environment** link, `https://claude.ai/code?environment=env_<24 chars>`, from which the app spawns sessions; a resumed session prints a **session** link, `https://claude.ai/code/session_<24 chars>`. The wrapper matches both with bounded lengths because the TUI can print text right after the URL.
-- Resuming a large session shows "Resume from summary / full / don't ask"; the wrapper presses Enter (recommended default) when that prompt appears.
+- Two prompts would otherwise block a start: the one-time "Enable Remote Control? (y/n)", and "Resume from summary" on large sessions. `server/rc-prompt-answer.sh` runs detached and answers both (`y`, and Enter for the recommended default).
 - Remote Control refuses untrusted directories; every project dir must be trusted once (`claude` in the dir, or `hasTrustDialogAccepted` in `~/.claude.json`).
+
+- A link opens only for the Claude account that created it. The project page shows which account the server uses, and **switch** logs it in to another one from the phone (`claude auth login` in tmux, code pasted back, Face ID required).
+- Signing in to a different account stops the sessions running on that server, so the login sheet warns first. The project page also warns when the sign-in has ended or ends within 7 days (Claude Code 2.1.318+).
+- A **New** session is started again after 30 seconds if Claude exits with 4 (gave up, e.g. about 10 minutes without network) or 69 (could not register), but only once it has run for a minute (exit codes need 2.1.325+). Resumed sessions are not restarted.
+- Start refuses an untrusted directory straight away. Newer versions would otherwise wait at a trust question nobody sees.
+- If no link appears, the dashboard shows Claude's own refusal, or else what the session printed. It never guesses a cause.
 
 Dashboard flow, all arguments from the inventory except the session id, which the wrapper checks is a UUID *and* an existing transcript of that project:
 
 ```
 Start   tmux new-session -d -s <tmux> -c <dir> "<one of the three above>"
-        tmux pipe-pane -t <tmux> -o "cat >> ~/.rc/<tmux>.log"     # record the pane; keeps the TTY real
-Link    strip ANSI from the log, grep 'https://claude.ai/code/[A-Za-z0-9_-]*'; fall back to tmux capture-pane
+        tmux pipe-pane -t <tmux> -o "head -c 20000000 >> ~/.rc/<tmux>.log"     # record the pane, up to 20 MB
+Link    tmux capture-pane, else the last or first 1 MB of the log; match either link form
 Status  tmux has-session -t <tmux>
 Stop    tmux send-keys -t <tmux> C-c ; sleep 2 ; tmux kill-session -t <tmux>
 ```
@@ -162,7 +178,7 @@ Stop    tmux send-keys -t <tmux> C-c ; sleep 2 ; tmux kill-session -t <tmux>
 
 The link is a bearer credential to an agent with shell access on the server. It is hidden behind a tap, revealed only after passkey step-up, and every start / stop / reveal is audited.
 
-**Deploys.** Branch picker from the allowlist, calls `deploy.sh <branch>`, streams output.
+**Deploys.** Branch picker from the allowlist, streamed output, one deploy per project at a time. Runs the repo's `deploy.sh <branch>` if it has one; otherwise a code-only deploy (fetch, checkout, `pull --ff-only`, restart every pm2 process running from that directory) with no install or build. Jobs are held in memory, so restarting the dashboard loses a running job's status and output; the audit log remains.
 
 **Logs.** `pm2 logs <name> --lines 100 --nostream` snapshot, then live tail. Redaction filter on the dashboard host before anything reaches the browser.
 
@@ -174,19 +190,8 @@ Each server keeps a predictable shape:
 - **pm2 startup + pm2 save** so processes survive reboots.
 - **`loginctl enable-linger $USER`** so user processes persist without an active login.
 - **`claude auth login`** done once, and each project directory trusted once.
-- **`deploy.sh` in each repo**, so per-project build steps are versioned with the code and the dashboard only picks a branch.
+- **`deploy.sh` in repos that need an install or build step** (template: `server/deploy.sh.example`), so per-project build steps are versioned with the code and the dashboard only picks a branch.
 - **`deploy-wrapper`** as the SSH forced command (section 3).
-
-```bash
-#!/bin/bash
-set -euo pipefail
-git fetch --all
-git checkout "$1"          # quoted
-git pull
-npm ci                     # add --ignore-scripts per project if no dependency needs a build step
-npm run build
-pm2 reload ecosystem.config.js
-```
 
 ### Streaming: SSE, not WebSockets
 
@@ -194,14 +199,14 @@ Deploy output and log tail are one-directional server → client. Server-Sent Ev
 
 ### Client
 
-Next.js App Router, installed as a PWA on the iOS home screen via `app/manifest.ts` and a small hand-written service worker. Reached at `https://dashboard.tailnet.ts.net` with the Tailscale app on.
+Next.js App Router, installed as a PWA on the iOS home screen via `app/manifest.ts` and a small hand-written service worker. Reached at `https://srvr-a-65-109-28-34.taild1eed0.ts.net` with the Tailscale app on.
 
 **Reference device: iPhone 15** (393 × 852 CSS px, Dynamic Island, home indicator). The layout is designed at that size first and widened for a laptop second.
 
 - Viewport `width=device-width, initial-scale=1, viewport-fit=cover`; padding uses `env(safe-area-inset-top/bottom)` so content clears the island and the home indicator in standalone mode.
 - Manifest `display: "standalone"`, `apple-mobile-web-app-capable`, 180 px apple-touch-icon, `theme-color` for light and dark. iOS installs PWAs over HTTPS only; `tailscale serve` provides it.
-- Touch targets at least 44 × 44 pt. Restart / Start / Stop / Link are full-height buttons on the right edge of each row. Nothing is hover-only.
-- One column: a card per server, a row per process, git summary and Remote Control status inside the card. Production cards carry an amber edge. Above 768 px cards flow into two columns; phone is the base, not a breakpoint.
+- Touch targets at least 44 × 44 pt. Nothing is hover-only.
+- One column. Each server, process and branch is a single tappable line; details and actions that do not fit open in a bottom sheet.
 - Confirmation and passkey prompts are bottom sheets.
 - Inputs at 16 px minimum so Safari does not auto-zoom; tabular figures for uptime, memory, restart counts.
 - Reduced motion and dark mode from system settings. Deploy output and log tail scroll inside their own panel; the body never scrolls sideways.
@@ -215,19 +220,20 @@ Next.js App Router, installed as a PWA on the iOS home screen via `app/manifest.
 
 This is a web app whose purpose is executing commands on servers. **Every ordinary web vulnerability upgrades to remote code execution.**
 
-Design target: **no single failure is catastrophic.** If authentication were bypassed tomorrow, the attacker should get a status page and a few allowlisted buttons running as an unprivileged user, not a shell on every box.
+Design target: **no single failure is catastrophic.** If authentication were bypassed tomorrow, the attacker should get a status page and a few allowlisted buttons, not a shell on every box. *Run a command* gives this up on the servers where it is turned on.
 
 ### Layers
 
 1. **Tailscale.** The dashboard has no public address. An attacker must first be on the tailnet.
 2. **Google OAuth** via Auth.js, with a server-side email allowlist (default SSO behaviour permits anyone with a Google account) and `aud` verification. Short session lifetime.
-3. **Passkey step-up** (WebAuthn, Face ID) before: any production mutation, deploys, and revealing a Remote Control link. Bound to the dashboard's domain, so it cannot be phished onto a lookalike site.
-4. **Inventory allowlist** on the dashboard: only names, branches, and session names that exist in the config are accepted; matched by identity, then shell-quoted.
+3. **Passkey step-up** (WebAuthn, Face ID) before: production restarts, git pull and checkout, deploys, starting or stopping a Claude session, revealing its link, logging a server in to Claude, and running a command. It is asked once per sign-in and then remembered for up to 12 hours, in a signed cookie that signing out invalidates; enrolling another passkey always asks. The cost of fewer prompts is that anyone holding the unlocked, signed-in phone can act without Face ID in that time. `git fetch` and reading logs do not need it. Bound to the dashboard's domain, so it cannot be phished onto a lookalike site.
+4. **Registry lookup** on the dashboard: project directories come from the registry, never from a request. Process names, branches and session ids must match strict patterns with no spaces or shell characters.
 5. **Forced-command wrapper on each server.** `authorized_keys` entry:
    `command="/usr/local/bin/deploy-wrapper",no-port-forwarding,no-agent-forwarding,no-pty,no-X11-forwarding ssh-ed25519 AAAA...`
-   The wrapper reads `$SSH_ORIGINAL_COMMAND`, matches it against its own fixed list (`pm2 jlist`, `pm2 restart <known-name>`, `git -C <known-dir> ...`, `tmux ... <known-session>`, `deploy.sh <known-branch>`), and rejects anything else. A fully compromised dashboard still cannot run arbitrary commands.
-6. **Unprivileged `deploy` user**, no sudo.
-7. **Audit log.** Every mutation and every link reveal: who, what, which server, when. Append-only JSONL.
+   The wrapper reads `$SSH_ORIGINAL_COMMAND`, accepts only its own fixed verbs, re-checks every argument, and rejects anything else. A fully compromised dashboard still cannot run arbitrary commands, except on servers where *Run a command* is turned on (below).
+6. **Audit log.** Every mutation, link reveal and log read: who, what, which server, when. Append-only JSONL.
+
+**Known limit: everything runs as root.** pm2 runs as root on these servers, so the dashboard key logs in as root too. A separate `deploy` user was planned but not done, because pm2 would have to move to it. The wrapper is therefore the control that matters most.
 
 ### Threats and controls
 
@@ -241,7 +247,7 @@ Design target: **no single failure is catastrophic.** If authentication were byp
 
 **Supply chain, in the dashboard.** Minimal dependencies: `next`, `react`, `ssh2`, `next-auth`, `@simplewebauthn/*`, `zod`. Lockfile committed, periodic `npm audit`.
 
-**Remote Control link leakage.** The link is a credential. Never logged, never in the URL bar, shown only after step-up, copied to clipboard rather than displayed where possible.
+**Remote Control link leakage.** The link is a credential. Never logged, never in the URL bar, shown only after step-up, opened or copied from the link sheet.
 
 **Prompt injection via Claude Code.** Claude runs unattended on the server with filesystem access. Permission prompts stay on; they are forwarded to the phone. Be deliberate about running it on production with write access to deploy paths.
 
@@ -251,9 +257,11 @@ Design target: **no single failure is catastrophic.** If authentication were byp
 
 **Device compromise.** Short sessions, passkey step-up on anything that matters.
 
-### No in-app terminal
+### Running commands
 
-Decided: omit. Remote Control provides a shell-capable agent with a permission prompt in front of every command; the rare case that needs a raw shell uses SSH from a laptop. This also lets the forced command carry `no-pty`.
+*Run a command* on the server and project pages runs pasted text with bash on that server, for steps Claude hands back to you. It streams output, can be stopped, and ends after 15 minutes. It cannot answer prompts, so interactive programs still need SSH; the forced command keeps `no-pty`.
+
+**This weakens the wrapper.** Where it is on, whoever controls the dashboard or its key can run anything as root on that server, and neither the directory nor the deploy limit holds. It is therefore off unless `/etc/server-control/allow-run` exists on the server; remove that file to turn it off. Commands are audited with obvious secrets masked, but output is not masked.
 
 ### Organisational check
 
@@ -261,21 +269,7 @@ If any of these are an employer's or client's servers, a personal tool holding d
 
 ---
 
-## 4. Build order
-
-**Phase 0. Server prep.** Tailscale on every box with ACLs written; HTTPS enabled in the admin console. tmux, `pm2 startup` + `pm2 save`, `loginctl enable-linger`, `claude auth login` and trust each project dir, `deploy.sh` in each repo, dedicated `deploy` user and key. Independently valuable: fixes the laptop-shutdown problem before any code is written.
-
-**Phase 1. Read-only.** Next.js app, self-hosted, `tailscale serve`. Google OAuth + allowlist. Inventory schema, SSH pool with host-key pinning, on-demand polling with cache. One card per server: pm2 list, git branch / status / last 5 commits, Remote Control running/stopped. Unit tests for the command builder.
-
-**Phase 2. Mutations.** pm2 restart by name, git fetch, Remote Control start / stop / reveal link. Passkey step-up. Audit log. Forced-command wrapper deployed to every server and the dashboard verified to still work through it.
-
-**Phase 3. Deploys.** Branch picker from the allowlist, `deploy.sh`, SSE-streamed output.
-
-**Phase 4. Logs.** Snapshot first, live tail second, redaction filter before either ships.
-
----
-
-## 5. Stack
+## 4. Stack
 
 | Layer | Choice | Note |
 |---|---|---|
@@ -292,9 +286,6 @@ If any of these are an employer's or client's servers, a personal tool holding d
 
 ---
 
-## 6. Open questions
+## 5. Open questions
 
-- Which box hosts the dashboard? A dedicated small VPS is cleaner than co-locating on an app server.
-- First inventory: which servers and projects, and are any work-owned?
 - Push notification on deploy completion or Remote Control going offline, or is polling enough?
-- Does PM2 Plus already cover the status half? If so, this project narrows to git, deploy, and Remote Control.

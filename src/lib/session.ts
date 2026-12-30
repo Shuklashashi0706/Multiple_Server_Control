@@ -2,6 +2,8 @@ import { auth } from '@/auth';
 
 export interface CurrentUser {
   email: string;
+  /** Identifies this sign-in. Missing only on sign-ins made before it was introduced. */
+  sid?: string;
 }
 
 /**
@@ -16,5 +18,5 @@ export async function currentUser(): Promise<CurrentUser | null> {
   if (devBypass()) return { email: 'dev@localhost' };
   const session = await auth();
   const email = session?.user?.email;
-  return email ? { email } : null;
+  return email ? { email, sid: (session as { sid?: string }).sid } : null;
 }
