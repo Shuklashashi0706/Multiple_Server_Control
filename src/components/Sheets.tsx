@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { Env } from '@/lib/policy';
-import { HDR } from './client-api';
+import { HDR, renameSession } from './client-api';
 import { bytes, relativeTime, uptime } from './format';
 
 interface SheetActionLike {
@@ -368,6 +368,37 @@ export function BranchSheet({
       {deployable && !branch.current && (
         <button type="button" className="btn btn-block" onClick={onDeploy}>Deploy this branch instead</button>
       )}
+    </Sheet>
+  );
+}
+
+export function RenameSheet({ server, project, session, onClose, onDone, onError }: { server: string; project: string; session: { id: string; title: string }; onClose: () => void; onDone: () => void; onError: (e: unknown) => void }) {
+  const [title, setTitle] = useState(session.title);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await renameSession(server, project, session.id, title.trim());
+      onDone();
+    } catch (e) {
+      onError(e);
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet onClose={busy ? () => {} : onClose} label="Rename session">
+      <h2 className="sheet-title">Rename session</h2>
+      <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <label className="field">
+          <span className="small muted">Name</span>
+          <input value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} autoComplete="off" autoFocus onFocus={(e) => e.currentTarget.select()} />
+        </label>
+        <p className="muted small">VS Code uses the same name. If its session list is already open, refresh it to see the change.</p>
+        <div className="sheet-actions">
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={busy || !title.trim() || title.trim() === session.title}>{busy ? 'Saving…' : 'Save'}</button>
+        </div>
+      </form>
     </Sheet>
   );
 }

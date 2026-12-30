@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import type { ProjectDetail } from '@/lib/status';
 import type { Env } from '@/lib/policy';
 import { bytes, relativeTime, uptime } from './format';
-import { BranchSheet, ClaudeLoginSheet, DeployPanel, DeploySheet, LogsPanel, ProcessSheet, type DeployPick } from './Sheets';
+import { BranchSheet, ClaudeLoginSheet, DeployPanel, DeploySheet, LogsPanel, ProcessSheet, RenameSheet, type DeployPick } from './Sheets';
 import { CommandPanel } from './CommandPanel';
 import { ActionSheets, buildAction, restartDetail, useActionRunner } from './useActionRunner';
 import { PasskeyRequiredError, startDeploy, stepUp } from './client-api';
@@ -25,6 +25,7 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
   const [pick, setPick] = useState<DeployPick | null>(null);
   const [panel, setPanel] = useState<{ jobId: string; branch: string } | null>(null);
   const [login, setLogin] = useState(false);
+  const [rename, setRename] = useState<ProjectDetail['sessions'][number] | null>(null);
 
   const inFlight = useRef(false);
   const load = useCallback(async () => {
@@ -82,6 +83,32 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
   const g = d.git;
 
   const sameName = d.processes.filter((p) => p.name === proc?.name).length;
+
+  const grouped = new Set(d.sessionGroups?.groups.flatMap((x) => x.sessionIds));
+  const ungrouped = d.sessions.filter((s) => !grouped.has(s.id));
+  const sessionRow = (s: ProjectDetail['sessions'][number]) => (
+    <li key={s.id} className="session">
+      <div className="session-main">
+        <div className="session-title">{s.title}</div>
+        <div className="muted small mono">
+          {relativeTime(s.lastAt)}
+          {s.gitBranch && <><span className="sep">·</span>{s.gitBranch}</>}
+          <span className="sep">·</span>{s.turns} turns
+          <span className="sep">·</span>
+          <button type="button" className="linkish" aria-label={`Rename ${s.title}`} onClick={() => setRename(s)}>rename</button>
+        </div>
+      </div>
+      <button
+        type="button"
+        className="btn btn-sm"
+        disabled={runner.busy || running}
+        title={running ? 'Stop the running session first' : 'Resume this session with Remote Control'}
+        onClick={() => act('rc-start', `Resume session · ${project}`, s.id)}
+      >
+        Resume
+      </button>
+    </li>
+  );
 
   const needsLogin = d.claude !== null && d.claude.installed && !d.claude.loggedIn;
 
@@ -231,7 +258,7 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
       )}
 
       <details className="panel">
-        <summary><span className="panel-title">Branches</span><span className="muted"> ({d.branches.length})</span></summary>
+        <summary><span className="panel-title">Latest branches</span><span className="muted"> ({d.branches.length})</span></summary>
         <div className="panel-body">
           {d.branches.length === 0 ? (
             <p className="muted small">No remote branches — or the remote could not be read.</p>
@@ -259,32 +286,29 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
       <details className="panel">
         <summary><span className="panel-title">Claude sessions</span><span className="muted"> ({d.sessions.length})</span></summary>
         <div className="panel-body">
-          {d.sessions.length === 0 ? (
+          {d.sessions.length === 0 && !d.sessionGroups ? (
             <p className="muted small">No sessions for this project yet.</p>
           ) : (
-            <ul className="session-list">
-              {d.sessions.map((s) => (
-                <li key={s.id} className="session">
-                  <div className="session-main">
-                    <div className="session-title">{s.title}</div>
-                    <div className="muted small mono">
-                      {relativeTime(s.lastAt)}
-                      {s.gitBranch && <><span className="sep">·</span>{s.gitBranch}</>}
-                      <span className="sep">·</span>{s.turns} turns
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    disabled={runner.busy || running}
-                    title={running ? 'Stop the running session first' : 'Resume this session with Remote Control'}
-                    onClick={() => act('rc-start', `Resume session · ${project}`, s.id)}
-                  >
-                    Resume
-                  </button>
-                </li>
+            <>
+              {(d.sessionGroups?.groups ?? []).map((group) => (
+                <details key={group.id} className="session-group" open={group.sessionIds.length > 0}>
+                  <summary>{group.name}<span className="muted">({group.sessionIds.length})</span></summary>
+                  <ul className="session-list">{d.sessions.filter((s) => group.sessionIds.includes(s.id)).map(sessionRow)}</ul>
+                  {group.missing > 0 && (
+                    <p className="muted small">{group.missing} not shown: deleted from the server, or older than this list.</p>
+                  )}
+                </details>
               ))}
-            </ul>
+              {d.sessionGroups ? (
+                <details className="session-group" open>
+                  <summary>Ungrouped<span className="muted">({ungrouped.length})</span></summary>
+                  <ul className="session-list">{ungrouped.map(sessionRow)}</ul>
+                </details>
+              ) : (
+                <ul className="session-list">{ungrouped.map(sessionRow)}</ul>
+              )}
+              {d.sessionGroups && <p className="muted small">Groups from VS Code · last received {relativeTime(d.sessionGroups.sentAt)}</p>}
+            </>
           )}
         </div>
       </details>
@@ -327,6 +351,20 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
           onDeploy={() => {
             setPick({ server: serverId, project, env, branches: d.deployBranches, current: branch.name });
             setBranch(null);
+          }}
+        />
+      )}
+      {rename && (
+        <RenameSheet
+          server={serverId}
+          project={project}
+          session={rename}
+          onClose={() => setRename(null)}
+          onDone={() => { setRename(null); runner.say('ok', 'Renamed'); void load(); }}
+          onError={(e) => {
+            if (e instanceof PasskeyRequiredError) { router.push('/settings/passkey'); return; }
+            const msg = e instanceof Error ? e.message : String(e);
+            runner.say('err', /abort|cancel|NotAllowed/i.test(msg) ? 'Face ID cancelled.' : msg);
           }}
         />
       )}

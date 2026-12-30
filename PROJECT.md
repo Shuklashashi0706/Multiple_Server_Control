@@ -106,6 +106,18 @@ live, so the server page shows all of them and any of them can be restarted or h
 listed here **and** `npm run wrappers` has been re-run and the wrapper reinstalled on that server. Generate from the
 live registry on the dashboard host, not a stale local copy (`SETUP.md` C5).
 
+### Session names
+
+Names match the VS Code session list: a name you gave (`custom-title`), else Claude's own (`ai-title`), else the first
+prompt. *rename* on the project page (`claude-rename`) appends the same `custom-title` record VS Code writes.
+
+### Session groups
+
+VS Code keeps session groups on the laptop, in its own private storage. `tools/vscode-groups.mjs --watch` runs there,
+reads them (never writes), and copies group names and session ids over SSH to `DATA_DIR/session-groups.json`; the project
+page shows sessions under the same headings. One way only: VS Code holds its groups in memory, so writing them back would
+be safe only while it is closed.
+
 ### Navigation
 
 Three levels plus one cross-server list, each costing only what its screen shows:

@@ -87,6 +87,8 @@ function branches(): string {
   return rows.map((r) => r.join('\t')).join('\n') + '\n';
 }
 
+const renamed = new Map<string, string>();
+
 function sessions(dir: string): string {
   const now = Date.now();
   const label = dir.split('/').pop() ?? 'project';
@@ -94,7 +96,7 @@ function sessions(dir: string): string {
     { id: '7c9e6679-7425-40de-944b-e07fc1f90ae7', title: 'Fix the auth redirect loop when the session expires', firstPrompt: 'Fix the auth redirect loop', lastAt: new Date(now - 2 * 3600_000).toISOString(), gitBranch: 'main', turns: 58, bytes: 412_000 },
     { id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301', title: `Add pulse export endpoint to ${label}`, firstPrompt: `Add pulse export endpoint to ${label}`, lastAt: new Date(now - 30 * 3600_000).toISOString(), gitBranch: 'main', turns: 121, bytes: 1_240_000 },
     { id: '9b2d7c1a-5e3f-4a6b-8c9d-0e1f2a3b4c5d', title: 'Investigate memory growth in the worker', firstPrompt: 'Investigate memory growth', lastAt: new Date(now - 6 * 86400_000).toISOString(), gitBranch: 'perf/worker-mem', turns: 34, bytes: 260_000 },
-  ]);
+  ].map((s) => ({ ...s, title: renamed.get(dir + s.id) ?? s.title })));
 }
 
 /** Different shape per process, mirroring what the real servers actually print. */
@@ -216,6 +218,11 @@ export class FakeTransport implements Transport {
             ? 'Error: Your organization requires Trusted Devices for Remote Control, but this device is not enrolled. Please run /login in Claude Code to enroll this device.'
             : null,
         }));
+      case 'claude-rename': {
+        const title = Buffer.from(command.text.split(' ')[3] ?? '', 'base64').toString('utf8');
+        renamed.set(arg1 + arg2, title);
+        return ok(`${title}\n`);
+      }
       case 'claude-login-start':
         return ok('https://claude.com/cai/oauth/authorize?code=true&client_id=fake&state=fake\n');
       case 'claude-login-code':

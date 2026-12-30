@@ -58,6 +58,8 @@ Deferred by decision: creating and merging PRs, because GitHub mobile does it.
 - **2026-12-30:** Claude Code 2.1.358 on every server; pull works with local edits in repos set to rebase; links no longer time out on very large session logs; Remote Control restarts after an outage; warnings for sign-in expiry, account switching and shared pm2 names; untrusted folders fail at once; the sign-in link works at its new address; new questions on resume are answered.
 - **2026-12-30:** Face ID is asked once per sign-in instead of every time. *Run a command* panel, off on each server until it is opted in.
 - **2026-12-30:** projects can be added and removed from the phone (*Add or remove folders*); srv-b reconnected and shown as `dashboard_server`.
+- **2026-12-30:** Claude sessions show the same names as VS Code and can be renamed from the phone; only the five newest branches are listed.
+- **2026-12-30:** session groups from VS Code are shown on the project page; long names no longer make a page wider than the phone.
 
 ## Later, only if wanted
 

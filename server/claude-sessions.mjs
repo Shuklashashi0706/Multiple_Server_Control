@@ -9,7 +9,7 @@
 //
 // Output: [{ id, title, firstPrompt, lastAt, gitBranch, turns, bytes }, ...]  (max 20)
 
-import { readdir, stat } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -43,9 +43,20 @@ function clean(s) {
     .slice(0, 120);
 }
 
+// Titles as the VS Code session list picks them: a name someone gave it (custom-title in the transcript,
+// or the custom-title.json next to it), then Claude's own ai-title, then older fallbacks.
+async function sidecarTitle(id) {
+  try {
+    const t = JSON.parse(await readFile(join(root, id, 'custom-title.json'), 'utf8')).customTitle;
+    return typeof t === 'string' ? t : null;
+  } catch { return null; }
+}
+
 async function summarize(file) {
   let firstPrompt = '';
   let title = null;
+  let customTitle = null;
+  let aiTitle = null;
   let lastAt = null;
   let gitBranch = null;
   let turns = 0;
@@ -57,6 +68,8 @@ async function summarize(file) {
     try { e = JSON.parse(line); } catch { continue; }
 
     if (e.type === 'summary' && typeof e.summary === 'string') { title = e.summary; continue; }
+    if (e.type === 'custom-title') { if (typeof e.customTitle === 'string') customTitle = e.customTitle; continue; }
+    if (e.type === 'ai-title') { if (typeof e.aiTitle === 'string') aiTitle = e.aiTitle; continue; }
     if (e.isSidechain) continue;
     if (e.type !== 'user' && e.type !== 'assistant') continue;
 
@@ -68,7 +81,7 @@ async function summarize(file) {
       if (t) firstPrompt = t;
     }
   }
-  return { firstPrompt, title, lastAt, gitBranch, turns };
+  return { firstPrompt, title, customTitle, aiTitle, lastAt, gitBranch, turns };
 }
 
 let names;
@@ -90,7 +103,8 @@ for (const f of files.slice(0, LIMIT)) {
   if (s.turns === 0) continue;
   out.push({
     id: f.id,
-    title: s.title || s.firstPrompt || '(untitled)',
+    title: [s.customTitle, await sidecarTitle(f.id), s.aiTitle, s.title, s.firstPrompt]
+      .map((t) => clean(t || '')).find(Boolean) || '(untitled)',
     firstPrompt: s.firstPrompt,
     lastAt: s.lastAt || new Date(f.mtime).toISOString(),
     gitBranch: s.gitBranch,

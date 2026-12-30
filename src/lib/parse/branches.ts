@@ -6,6 +6,9 @@ export interface Branch {
   current: boolean;
 }
 
+/** The project page shows only the branches with the newest commits. */
+export const BRANCHES_SHOWN = 5;
+
 /**
  * Parse `git for-each-ref --format='%(refname:short)%09%(committerdate:unix)%09%(authorname)%09%(subject)'`
  * over refs/remotes/origin, newest first. `origin/HEAD` is dropped.
@@ -27,5 +30,5 @@ export function parseBranches(stdout: string, currentBranch: string | null = nul
       current: currentBranch != null && short === currentBranch,
     });
   }
-  return out;
+  return out.slice(0, BRANCHES_SHOWN);
 }
