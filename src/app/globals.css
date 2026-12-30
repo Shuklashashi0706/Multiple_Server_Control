@@ -173,7 +173,10 @@ h2 { font-size: 1.1rem; }
 .sessions summary::before { content: "▸"; margin-right: 6px; transition: transform 120ms; }
 .sessions[open] summary::before { transform: rotate(90deg); }
 
-/* Groups from VS Code */
+/* Session groups, shared with VS Code */
+.group-edit { margin-left: auto; flex: none; font-weight: 400; min-height: var(--tap); padding: 0 4px; }
+.group-pick { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; max-height: 38vh; overflow: auto; }
+.group-pick .btn { overflow-wrap: anywhere; padding: 8px 12px; }
 .session-group { border-top: 1px solid var(--line); }
 .session-group > summary { min-height: var(--tap); display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; font-size: 0.9rem; overflow-wrap: anywhere; list-style: none; }
 .session-group > summary::-webkit-details-marker { display: none; }

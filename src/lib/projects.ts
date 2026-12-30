@@ -11,7 +11,7 @@ import { _clearRegistryCache, getServer, registry, saveRegistry, type Project, t
 import type { Folder } from './parse/folders';
 
 /** Names that would collide with /api/servers/<id>/<name>. */
-const RESERVED = ['folders', 'processes', 'projects'];
+const RESERVED = ['folders', 'groups', 'processes', 'projects'];
 
 function mustGet(serverId: string): Server {
   const s = getServer(serverId);
