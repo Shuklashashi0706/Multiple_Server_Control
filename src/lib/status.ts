@@ -5,6 +5,7 @@
 //   projectDetail(id, p)  — git, branches, commits, Claude sessions for one project page.
 
 import { adapterFor, type RcState } from './adapter';
+import { sessionGroups, type SessionGroups } from './groups';
 import { activeDeploys } from './deploys';
 import { getProject, getServer, serverLabel, servers, type Server } from './inventory';
 import type { Commit, GitStatus } from './parse/git';
@@ -59,6 +60,8 @@ export interface ProjectDetail {
   sessions: ClaudeSession[];
   rc: RcState;
   claude: ClaudeCheck | null;
+  /** Groups made in VS Code for this folder, if any were sent. */
+  sessionGroups: SessionGroups | null;
   /** One sentence saying what to do, when Remote Control cannot work here. */
   claudeBlocker: string | null;
   /** Set when the server's Claude sign-in has ended or is about to. */
@@ -167,6 +170,7 @@ export async function projectDetail(serverId: string, projectName: string): Prom
     errors.push(describe(e));
   }
 
+  const listed = pick(sessions, []);
   const all = pick(processes, [] as Pm2Process[]);
   const mine = all.filter((p) => p.cwd === project.dir || (p.cwd ?? '').startsWith(`${project.dir}/`));
 
@@ -179,7 +183,8 @@ export async function projectDetail(serverId: string, projectName: string): Prom
     git: g,
     commits: pick(commits, []),
     branches,
-    sessions: pick(sessions, []),
+    sessions: listed,
+    sessionGroups: await sessionGroups(project.dir, listed.map((s) => s.id)),
     rc: pick(rc, 'unknown' as RcState),
     claude: claude.status === 'fulfilled' ? claude.value : null,
     claudeBlocker: claude.status === 'fulfilled' ? claudeBlocker(claude.value, project.dir) : null,

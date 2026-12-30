@@ -20,6 +20,7 @@ export type Verb =
   | 'git-pull'
   | 'git-checkout'
   | 'claude-sessions'
+  | 'claude-rename'
   | 'claude-check'
   | 'claude-login-start'
   | 'claude-login-code'
@@ -51,6 +52,7 @@ export const BRANCH_RE = /^[A-Za-z0-9._\/-]{1,128}$/;
 export const LOGIN_CODE_RE = /^[A-Za-z0-9._~#/+=-]{8,512}$/;
 
 export const MAX_COMMAND_CHARS = 8000;
+export const MAX_SESSION_NAME = 100;
 
 export type SessionChoice = 'new' | 'latest' | string;
 
@@ -140,6 +142,14 @@ export const cmd = {
   },
   claudeSessions(server: Server, project: string): Command {
     return make('claude-sessions', [dirOf(server, project)], false);
+  },
+  /** Name a session. Base64, because a name is free text. */
+  claudeRename(server: Server, project: string, session: string, title: string): Command {
+    const dir = dirOf(server, project);
+    if (!UUID_RE.test(session)) throw new ProtocolError('invalid session id');
+    const clean = title.replace(/\s+/g, ' ').trim();
+    if (!clean || [...clean].length > MAX_SESSION_NAME) throw new ProtocolError(`a name must be 1 to ${MAX_SESSION_NAME} characters`);
+    return make('claude-rename', [dir, session, Buffer.from(clean, 'utf8').toString('base64')], true);
   },
   /** Why Remote Control would fail here: binary, login, or directory trust. */
   claudeCheck(server: Server, project: string): Command {

@@ -21,6 +21,7 @@
 #   git-pull    <dir>               -> git pull --ff-only (no merge, no rebase, no restart)
 #   git-checkout <dir> <branch>     -> git checkout <branch>, only if that ref already exists
 #   claude-sessions <dir>           -> JSON list of Claude Code sessions for that directory
+#   claude-rename <dir> <uuid> <base64> -> names that session, the way VS Code does
 #   claude-check <dir>              -> JSON: installed, logged in, trusted, and whether Remote
 #                                      Control is usable (with Claude's own message if it is not)
 #   rc-diagnose <dir>               -> the last lines the session actually printed
@@ -179,8 +180,8 @@ while True:
 # --- dispatch ---------------------------------------------------------------
 read -r -a a <<< "$RAW"
 n=${#a[@]}
-verb="${a[0]:-}"; arg1="${a[1]:-}"; arg2="${a[2]:-}"
-(( n >= 1 && n <= 3 )) || deny
+verb="${a[0]:-}"; arg1="${a[1]:-}"; arg2="${a[2]:-}"; arg3="${a[3]:-}"
+(( n >= 1 && n <= 4 )) || deny
 
 case "$verb" in
   host-info)
@@ -280,6 +281,34 @@ case "$verb" in
   claude-sessions)
     (( n == 2 )) || deny; valid_dir "$arg1" || deny
     exec node "$SESSIONS_SCRIPT" "$arg1" ;;
+
+  claude-rename)
+    # Appends the same record VS Code's own rename writes, so both show the same name. The file's
+    # date is put back, so renaming an old session does not make it the "latest" one.
+    (( n == 4 )) || deny; valid_dir "$arg1" || deny
+    [[ "$arg2" =~ $UUID_RE ]] || deny
+    [[ "$arg3" =~ ^[A-Za-z0-9+/]+={0,2}$ ]] && (( ${#arg3} <= 1200 )) || deny
+    f="$(sessions_dir "$arg1")/$arg2.jsonl"
+    [[ -f "$f" && ! -L "$f" ]] || deny
+    ok
+    python3 -c '
+import base64, json, os, sys
+path, sid, raw = sys.argv[1:]
+try: title = base64.b64decode(raw, validate=True).decode("utf-8")
+except Exception: sys.exit("that name could not be read")
+title = " ".join("".join(c if c.isprintable() else " " for c in title).split())
+if not 1 <= len(title) <= 100: sys.exit("a name must be 1 to 100 characters")
+rec = json.dumps({"type": "custom-title", "sessionId": sid, "customTitle": title}, ensure_ascii=False, separators=(",", ":")) + "\n"
+st = os.stat(path)
+with open(path, "rb") as f:
+    if st.st_size:
+        f.seek(-1, 2)
+        if f.read(1) != b"\n": rec = "\n" + rec
+fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW)
+os.write(fd, rec.encode("utf-8")); os.close(fd)
+os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+print(title)' "$f" "$arg2" "$arg3"
+    exit $? ;;
 
   claude-check)
     # Why Remote Control would fail here: binary missing, not logged in, or directory not trusted.

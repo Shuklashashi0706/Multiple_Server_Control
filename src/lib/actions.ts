@@ -2,7 +2,7 @@
 
 import { z } from 'zod';
 import { getServer, type Server } from './inventory';
-import { BRANCH_RE, cmd, PM2_NAME_RE, UUID_RE, type Command, type Verb } from './protocol';
+import { BRANCH_RE, cmd, MAX_SESSION_NAME, PM2_NAME_RE, UUID_RE, type Command, type Verb } from './protocol';
 import { adapterFor } from './adapter';
 import { claudeBlocker } from './parse/claude';
 import { getTransport, TransportError } from './ssh';
@@ -18,6 +18,7 @@ export const actionSchema = z.discriminatedUnion('verb', [
   z.object({ verb: z.literal('git-fetch'), server: ids, project: ids }),
   z.object({ verb: z.literal('git-pull'), server: ids, project: ids }),
   z.object({ verb: z.literal('git-checkout'), server: ids, project: ids, arg: z.string().regex(BRANCH_RE) }),
+  z.object({ verb: z.literal('claude-rename'), server: ids, project: ids, arg: z.string().regex(UUID_RE), title: z.string().min(1).max(MAX_SESSION_NAME * 2) }),
   z.object({ verb: z.literal('rc-stop'), server: ids, project: ids }),
   z.object({ verb: z.literal('rc-link'), server: ids, project: ids }),
   z.object({
@@ -59,6 +60,7 @@ function toCommand(server: Server, a: ActionInput): Command {
     case 'git-fetch': return cmd.gitFetch(server, a.project);
     case 'git-pull': return cmd.gitPull(server, a.project);
     case 'git-checkout': return cmd.gitCheckout(server, a.project, a.arg);
+    case 'claude-rename': return cmd.claudeRename(server, a.project, a.arg, a.title);
     case 'rc-stop': return cmd.rcStop(server, a.project);
     case 'rc-link': return cmd.rcLink(server, a.project);
     case 'rc-start': return cmd.rcStart(server, a.project, a.arg);

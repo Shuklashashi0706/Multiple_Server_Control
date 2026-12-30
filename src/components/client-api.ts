@@ -84,15 +84,16 @@ export interface ActionResponse {
 }
 
 /** The API takes `process` for pm2 verbs and `project` for the rest; the UI only knows "target". */
-function actionBody(a: ClientAction): Record<string, string> {
+function actionBody(a: ClientAction & { title?: string }): Record<string, string> {
   const base: Record<string, string> = { verb: a.verb, server: a.server ?? '' };
   if (a.verb === 'pm2-restart') base.process = a.target ?? '';
   else base.project = a.target ?? '';
   if (a.arg !== undefined) base.arg = a.arg;
+  if (a.title !== undefined) base.title = a.title;
   return base;
 }
 
-export async function performAction(action: ClientAction, token?: string): Promise<ActionResponse> {
+export async function performAction(action: ClientAction & { title?: string }, token?: string): Promise<ActionResponse> {
   const h: Record<string, string> = { ...HDR, 'content-type': 'application/json' };
   if (token) h['x-step-up'] = token;
   const r = await fetch('/api/action', { method: 'POST', headers: h, body: JSON.stringify(actionBody(action)) });
@@ -100,6 +101,13 @@ export async function performAction(action: ClientAction, token?: string): Promi
   // Policy failures (401/403/400) carry only { error }; wrapper failures carry a full result with ok:false.
   if (!r.ok && typeof j.verb !== 'string') throw new Error(j.error ?? `HTTP ${r.status}`);
   return j as ActionResponse;
+}
+
+/** Give a Claude session a name; VS Code shows the same one. */
+export async function renameSession(server: string, project: string, id: string, title: string): Promise<void> {
+  const action = { verb: 'claude-rename' as const, server, target: project, arg: id };
+  const r = await performAction({ ...action, title }, await stepUp(action));
+  if (!r.ok) throw new Error(r.error ?? 'Could not rename the session.');
 }
 
 /** Start a deploy; `token` must come from stepUp({ verb: 'deploy', server, target: project, arg: branch }). */
