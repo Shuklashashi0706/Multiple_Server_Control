@@ -2,6 +2,7 @@
 
 // Browser-side helpers: the CSRF header, the Face ID step-up flow, passkey registration, actions.
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
+import type { GroupChange } from '@/lib/groups';
 import { CSRF_HEADER, CSRF_VALUE, type StepUpVerb } from '@/lib/policy';
 
 export const HDR: Record<string, string> = { [CSRF_HEADER]: CSRF_VALUE };
@@ -108,6 +109,16 @@ export async function renameSession(server: string, project: string, id: string,
   const action = { verb: 'claude-rename' as const, server, target: project, arg: id };
   const r = await performAction({ ...action, title }, await stepUp(action));
   if (!r.ok) throw new Error(r.error ?? 'Could not rename the session.');
+}
+
+/** Organise sessions into groups. VS Code gets the change the next time it is closed. */
+export async function changeGroups(server: string, project: string, change: GroupChange): Promise<void> {
+  const r = await fetch(`/api/servers/${server}/groups`, {
+    method: 'POST',
+    headers: { ...HDR, 'content-type': 'application/json' },
+    body: JSON.stringify({ project, change }),
+  });
+  if (!r.ok) throw new Error(await readError(r, 'Could not change groups.'));
 }
 
 /** Start a deploy; `token` must come from stepUp({ verb: 'deploy', server, target: project, arg: branch }). */

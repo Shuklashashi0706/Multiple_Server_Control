@@ -8,6 +8,7 @@ import type { Env } from '@/lib/policy';
 import { bytes, relativeTime, uptime } from './format';
 import { BranchSheet, ClaudeLoginSheet, DeployPanel, DeploySheet, LogsPanel, ProcessSheet, RenameSheet, type DeployPick } from './Sheets';
 import { CommandPanel } from './CommandPanel';
+import { GroupSheet, type GroupTask } from './GroupSheet';
 import { ActionSheets, buildAction, restartDetail, useActionRunner } from './useActionRunner';
 import { PasskeyRequiredError, startDeploy, stepUp } from './client-api';
 import { useClock, usePolling } from './usePolling';
@@ -25,6 +26,7 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
   const [pick, setPick] = useState<DeployPick | null>(null);
   const [panel, setPanel] = useState<{ jobId: string; branch: string } | null>(null);
   const [login, setLogin] = useState(false);
+  const [groupTask, setGroupTask] = useState<GroupTask | null>(null);
   const [rename, setRename] = useState<ProjectDetail['sessions'][number] | null>(null);
 
   const inFlight = useRef(false);
@@ -96,6 +98,9 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
           <span className="sep">·</span>{s.turns} turns
           <span className="sep">·</span>
           <button type="button" className="linkish" aria-label={`Rename ${s.title}`} onClick={() => setRename(s)}>rename</button>
+          {d.sessionGroups && (
+            <><span className="sep">·</span><button type="button" className="linkish" aria-label={`Move ${s.title}`} onClick={() => setGroupTask({ kind: 'move', session: s })}>move</button></>
+          )}
         </div>
       </div>
       <button
@@ -292,14 +297,16 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
             <>
               {(d.sessionGroups?.groups ?? []).map((group) => (
                 <details key={group.id} className="session-group" open={group.sessionIds.length > 0}>
-                  <summary>{group.name}<span className="muted">({group.sessionIds.length})</span></summary>
+                  <summary>{group.name}<span className="muted">({group.sessionIds.length})</span>
+                    <button type="button" className="linkish group-edit" aria-label={`Edit group ${group.name}`} onClick={(e) => { e.preventDefault(); setGroupTask({ kind: 'edit', group }); }}>edit</button>
+                  </summary>
                   <ul className="session-list">{d.sessions.filter((s) => group.sessionIds.includes(s.id)).map(sessionRow)}</ul>
                   {group.missing > 0 && (
                     <p className="muted small">{group.missing} not shown: deleted from the server, or older than this list.</p>
                   )}
                 </details>
               ))}
-              {d.sessionGroups ? (
+              {d.sessionGroups && d.sessionGroups.groups.length > 0 ? (
                 <details className="session-group" open>
                   <summary>Ungrouped<span className="muted">({ungrouped.length})</span></summary>
                   <ul className="session-list">{ungrouped.map(sessionRow)}</ul>
@@ -307,7 +314,16 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
               ) : (
                 <ul className="session-list">{ungrouped.map(sessionRow)}</ul>
               )}
-              {d.sessionGroups && <p className="muted small">Groups from VS Code · last received {relativeTime(d.sessionGroups.sentAt)}</p>}
+              {d.sessionGroups && (
+                <>
+                  <button type="button" className="btn btn-sm btn-block" onClick={() => setGroupTask({ kind: 'new' })}>New group</button>
+                  <p className="muted small">
+                    {d.sessionGroups.waiting > 0
+                      ? `${d.sessionGroups.waiting} change${d.sessionGroups.waiting === 1 ? '' : 's'} not in VS Code yet. Close VS Code completely on your computer, wait about a minute, then open it again.`
+                      : `Same groups as VS Code · last received ${relativeTime(d.sessionGroups.sentAt)}`}
+                  </p>
+                </>
+              )}
             </>
           )}
         </div>
@@ -352,6 +368,16 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
             setPick({ server: serverId, project, env, branches: d.deployBranches, current: branch.name });
             setBranch(null);
           }}
+        />
+      )}
+      {groupTask && (
+        <GroupSheet
+          server={serverId}
+          project={project}
+          groups={d.sessionGroups?.groups ?? []}
+          task={groupTask}
+          onClose={() => setGroupTask(null)}
+          onDone={(message) => { setGroupTask(null); runner.say('ok', message); void load(); }}
         />
       )}
       {rename && (

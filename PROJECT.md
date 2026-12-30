@@ -113,10 +113,18 @@ prompt. *rename* on the project page (`claude-rename`) appends the same `custom-
 
 ### Session groups
 
-VS Code keeps session groups on the laptop, in its own private storage. `tools/vscode-groups.mjs --watch` runs there,
-reads them (never writes), and copies group names and session ids over SSH to `DATA_DIR/session-groups.json`; the project
-page shows sessions under the same headings. One way only: VS Code holds its groups in memory, so writing them back would
-be safe only while it is closed.
+VS Code keeps session groups on the laptop, in the extension's private storage. `tools/vscode-groups.mjs --watch` runs
+there as a scheduled task and keeps both sides in step over SSH:
+
+- VS Code → dashboard: the groups are copied to `DATA_DIR/session-groups.json` on every change.
+- Dashboard → VS Code: changes made on the phone are queued in `DATA_DIR/group-edits.json` and shown at once. The helper
+  applies them only while VS Code is completely closed, because VS Code holds this storage in memory and would overwrite
+  them. It backs the storage file up first (the last 5 are kept) and changes only the `sessionGroups` entries.
+
+Changes are queued as single edits (create, rename, delete, move), not as a whole list, so they are added to whatever VS Code
+has by then. Both sides apply them with the same code, `tools/group-edits.mjs`. An extension update can change the storage;
+the helper then stops and says so in `%LOCALAPPDATA%\server-control\groups.log`. After changing either file in `tools/`, copy both
+to that folder and restart the task.
 
 ### Navigation
 
