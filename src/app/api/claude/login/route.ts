@@ -1,11 +1,10 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { guard, jsonError } from '@/lib/http';
+import { checkStepUp, guard, jsonError } from '@/lib/http';
 import { getServer } from '@/lib/inventory';
 import { adapterFor } from '@/lib/adapter';
+import { isLoginUrl } from '@/lib/parse/claude';
 import { LOGIN_CODE_RE, ProtocolError } from '@/lib/protocol';
-import { verifyStepUp } from '@/lib/stepup';
-import { devBypass } from '@/lib/session';
 import { audit } from '@/lib/audit';
 
 export const runtime = 'nodejs';
@@ -38,9 +37,9 @@ export async function POST(req: Request) {
   const server = getServer(input.server);
   if (!server) return jsonError(400, `unknown server "${input.server}"`);
 
-  if (input.step !== 'cancel' && !devBypass()) {
+  if (input.step !== 'cancel') {
     const verb = input.step === 'start' ? 'claude-login-start' : 'claude-login-code';
-    const check = verifyStepUp(req.headers.get('x-step-up'), g.user.email, { verb, server: input.server });
+    const check = checkStepUp(req, g.user, { verb, server: input.server });
     if (!check.ok) {
       await audit({ email: g.user.email, verb, server: input.server, ok: false, detail: `step-up ${check.reason}` });
       return jsonError(403, `Face ID required (${check.reason})`);
@@ -51,7 +50,7 @@ export async function POST(req: Request) {
   try {
     if (input.step === 'start') {
       const url = await a.claudeLoginStart();
-      const ok = url.startsWith('https://claude.com/');
+      const ok = isLoginUrl(url);
       // The URL is a one-time authorize link, not a credential: recorded as an event, not a value.
       await audit({ email: g.user.email, verb: 'claude-login-start', server: input.server, ok, detail: ok ? 'authorize url issued' : 'no url printed' });
       if (!ok) return jsonError(502, 'The server did not print a login URL. Is Claude Code installed there?');

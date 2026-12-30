@@ -10,7 +10,7 @@ import { getProject, getServer, serverLabel, servers, type Server } from './inve
 import type { Commit, GitStatus } from './parse/git';
 import type { Branch } from './parse/branches';
 import type { ClaudeSession } from './parse/sessions';
-import { claudeBlocker, type ClaudeCheck } from './parse/claude';
+import { claudeBlocker, loginExpiryWarning, type ClaudeCheck } from './parse/claude';
 import type { Pm2Process } from './parse/pm2';
 import { TransportError } from './ssh';
 
@@ -61,9 +61,13 @@ export interface ProjectDetail {
   claude: ClaudeCheck | null;
   /** One sentence saying what to do, when Remote Control cannot work here. */
   claudeBlocker: string | null;
+  /** Set when the server's Claude sign-in has ended or is about to. */
+  claudeLoginWarning: string | null;
   deployBranches: string[];
   deploying: { jobId: string; branch: string; startedAt: string } | null;
   processes: Pm2Process[];
+  /** True when pm2 could not be asked, so an empty list does not mean "nothing running". */
+  processesError: boolean;
   errors: string[];
   fetchedAt: string;
 }
@@ -179,9 +183,11 @@ export async function projectDetail(serverId: string, projectName: string): Prom
     rc: pick(rc, 'unknown' as RcState),
     claude: claude.status === 'fulfilled' ? claude.value : null,
     claudeBlocker: claude.status === 'fulfilled' ? claudeBlocker(claude.value, project.dir) : null,
+    claudeLoginWarning: claude.status === 'fulfilled' ? loginExpiryWarning(claude.value) : null,
     deployBranches: project.deployBranches,
     deploying: activeDeploys()[`${server.id}/${project.name}`] ?? null,
     processes: mine,
+    processesError: processes.status === 'rejected',
     errors,
     fetchedAt: new Date().toISOString(),
   };

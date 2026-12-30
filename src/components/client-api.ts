@@ -36,12 +36,16 @@ function qs(a: ClientAction): string {
   return p.toString();
 }
 
-/** Face ID → single-use token for exactly this action. Throws PasskeyRequiredError if none is enrolled. */
-export async function stepUp(action: ClientAction): Promise<string> {
+/**
+ * Face ID → single-use token for exactly this action, or undefined when this sign-in has already
+ * passed Face ID and the server needs no token. Throws PasskeyRequiredError if none is enrolled.
+ */
+export async function stepUp(action: ClientAction): Promise<string | undefined> {
   const o = await fetch(`/api/passkey/assert?${qs(action)}`, { headers: HDR, cache: 'no-store' });
   if (o.status === 428) throw new PasskeyRequiredError();
   if (!o.ok) throw new Error(await readError(o, 'Could not start Face ID.'));
   const optionsJSON = await o.json();
+  if ((optionsJSON as { unlocked?: boolean }).unlocked) return undefined;
   const response = await startAuthentication({ optionsJSON });
   const v = await fetch('/api/passkey/assert', {
     method: 'POST',
@@ -99,14 +103,48 @@ export async function performAction(action: ClientAction, token?: string): Promi
 }
 
 /** Start a deploy; `token` must come from stepUp({ verb: 'deploy', server, target: project, arg: branch }). */
-export async function startDeploy(server: string, project: string, branch: string, token: string): Promise<{ jobId: string }> {
+export async function startDeploy(server: string, project: string, branch: string, token?: string): Promise<{ jobId: string }> {
   const r = await fetch('/api/deploy', {
     method: 'POST',
-    headers: { ...HDR, 'content-type': 'application/json', 'x-step-up': token },
+    headers: { ...HDR, 'content-type': 'application/json', ...(token ? { 'x-step-up': token } : {}) },
     body: JSON.stringify({ server, project, branch }),
   });
   const j = (await r.json()) as { jobId?: string; error?: string };
   if (r.status === 409 && j.jobId) return { jobId: j.jobId }; // already running: just watch it
   if (!r.ok || !j.jobId) throw new Error(j.error ?? `HTTP ${r.status}`);
   return { jobId: j.jobId };
+}
+
+/** Run one shell command on a server. `project` picks its folder; without it, the home folder. */
+export async function runCommand(server: string, project: string | undefined, command: string): Promise<{ jobId: string }> {
+  // The Face ID token is bound to the command's hash, so it cannot be reused for a different command.
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(command));
+  const arg = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  const token = await stepUp({ verb: 'run-command', server, target: project, arg });
+  const r = await fetch('/api/run', {
+    method: 'POST',
+    headers: { ...HDR, 'content-type': 'application/json', ...(token ? { 'x-step-up': token } : {}) },
+    body: JSON.stringify({ server, project, command }),
+  });
+  const j = (await r.json()) as { jobId?: string; error?: string };
+  if (!r.ok || !j.jobId) throw new Error(j.error ?? `HTTP ${r.status}`);
+  return { jobId: j.jobId };
+}
+
+/** Add a folder to a server's projects, or take a project off the list. */
+export async function changeProject(server: string, what: { add: string } | { remove: string }): Promise<void> {
+  const adding = 'add' in what;
+  const arg = adding ? what.add : what.remove;
+  const token = await stepUp({ verb: adding ? 'project-add' : 'project-remove', server, arg });
+  const r = await fetch(`/api/servers/${server}/projects`, {
+    method: adding ? 'POST' : 'DELETE',
+    headers: { ...HDR, 'content-type': 'application/json', ...(token ? { 'x-step-up': token } : {}) },
+    body: JSON.stringify(adding ? { dir: arg } : { name: arg }),
+  });
+  if (!r.ok) throw new Error(await readError(r, 'Could not change the project list.'));
+}
+
+export async function stopCommand(jobId: string): Promise<void> {
+  const r = await fetch(`/api/run/${jobId}/stop`, { method: 'POST', headers: HDR });
+  if (!r.ok) throw new Error(await readError(r, 'Could not stop the command.'));
 }

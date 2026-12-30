@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { guard, jsonError } from '@/lib/http';
+import { guard, isUnlocked, jsonError } from '@/lib/http';
 import { STEP_UP_VERBS } from '@/lib/policy';
 import { authenticationOptions, finishAuthentication, NoPasskeyError } from '@/lib/passkeys';
-import { mintStepUp, type StepUpAction } from '@/lib/stepup';
+import { mintStepUp, mintUnlock, UNLOCK_COOKIE, UNLOCK_MS, type StepUpAction } from '@/lib/stepup';
 import { UUID_RE } from '@/lib/protocol';
 import { audit } from '@/lib/audit';
 
@@ -30,6 +30,10 @@ export async function GET(req: Request) {
   const q = Object.fromEntries(new URL(req.url).searchParams);
   const parsed = actionSchema.safeParse(q);
   if (!parsed.success) return jsonError(400, 'invalid action');
+  // Already passed Face ID during this sign-in. Enrolling another passkey always asks again.
+  if (parsed.data.verb !== 'passkey-register' && isUnlocked(req, g.user)) {
+    return NextResponse.json({ unlocked: true }, { headers: { 'Cache-Control': 'no-store' } });
+  }
   try {
     const options = await authenticationOptions(g.user.email, toAction(parsed.data));
     return NextResponse.json(options, { headers: { 'Cache-Control': 'no-store' } });
@@ -58,7 +62,13 @@ export async function POST(req: Request) {
     if (JSON.stringify(bound) !== JSON.stringify(requested)) return jsonError(400, 'action mismatch');
     const token = mintStepUp(g.user.email, bound);
     await audit({ email: g.user.email, verb: 'step-up', server: bound.server, project: bound.target, arg: bound.arg, ok: true, detail: `for ${bound.verb}` });
-    return NextResponse.json({ token }, { headers: { 'Cache-Control': 'no-store' } });
+    const res = NextResponse.json({ token }, { headers: { 'Cache-Control': 'no-store' } });
+    if (g.user.sid) {
+      res.cookies.set(UNLOCK_COOKIE, mintUnlock(g.user.email, g.user.sid), {
+        httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production', path: '/api', maxAge: UNLOCK_MS / 1000,
+      });
+    }
+    return res;
   } catch (e) {
     await audit({ email: g.user.email, verb: 'step-up', server: requested.server, project: requested.target, ok: false, detail: (e as Error).message.slice(0, 120) });
     return jsonError(401, e instanceof Error ? e.message : 'Face ID failed');

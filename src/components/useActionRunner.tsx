@@ -24,6 +24,12 @@ export function buildAction(a: Omit<UIAction, 'detail'> & { detail?: string }): 
   return { ...a, detail: a.detail ?? `${a.target} on ${a.server} · ${a.env}` };
 }
 
+/** pm2 restarts by name, so every process sharing the name restarts; say so before confirming. */
+export function restartDetail(name: string, server: string, env: Env, sameName: number): string {
+  const what = sameName > 1 ? `all ${sameName} processes named ${name}` : name;
+  return `${what} on ${server} · ${env}`;
+}
+
 /** Shared confirm → Face ID → act → refresh loop, used by the server and project screens. */
 export function useActionRunner(onChanged: () => void) {
   const router = useRouter();

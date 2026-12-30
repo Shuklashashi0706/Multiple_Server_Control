@@ -30,7 +30,7 @@ export const seed = {
     },
     {
       id: 'srv-b',
-      label: 'srvr-b-85-10-205-94',
+      label: 'dashboard_server',
       host: 'srvr-b-85-10-205-94.taild1eed0.ts.net',
       user: 'root',
       env: 'production',

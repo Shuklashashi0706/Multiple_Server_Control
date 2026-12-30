@@ -11,6 +11,7 @@ import type { ExecOptions } from './ssh/transport';
 import { parsePm2List, type Pm2Process } from './parse/pm2';
 import { parseGitLog, parsePorcelainV2, type Commit, type GitStatus } from './parse/git';
 import { parseBranches, type Branch } from './parse/branches';
+import { parseFolders, type Folder } from './parse/folders';
 import { parseClaudeSessions, type ClaudeSession } from './parse/sessions';
 import { parseHostInfo, type HostInfo } from './parse/hostinfo';
 import { parseAuthStatus, parseClaudeCheck, type ClaudeCheck } from './parse/claude';
@@ -28,6 +29,7 @@ export interface ServerAdapter {
   readonly server: Server;
   capabilities(): Capabilities;
   hostInfo(): Promise<HostInfo>;
+  listFolders(): Promise<Folder[]>;
   listProcesses(): Promise<Pm2Process[]>;
   restart(process: string): Promise<string>;
   gitStatus(project: string): Promise<GitStatus>;
@@ -68,6 +70,9 @@ export class SshAdapter implements ServerAdapter {
 
   hostInfo() {
     return this.run(cmd.hostInfo(this.server), parseHostInfo);
+  }
+  listFolders() {
+    return this.run(cmd.listFolders(this.server), parseFolders, 30_000);
   }
   listProcesses() {
     return this.run(cmd.pm2List(this.server), (s) => parsePm2List(s));

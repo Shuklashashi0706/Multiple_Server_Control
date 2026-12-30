@@ -47,6 +47,7 @@ describe('policy', () => {
     expect(needsStepUp('production', 'git-fetch')).toBe(false);
     expect(needsStepUp('development', 'git-checkout')).toBe(true); // changes what the next restart runs
     expect(needsStepUp('development', 'git-pull')).toBe(true);
+    expect(needsStepUp('development', 'run-command')).toBe(true);
     expect(needsStepUp(null, 'passkey-register')).toBe(true);
     expect(needsStepUp(null, 'claude-login-start')).toBe(true);
     expect(needsStepUp(null, 'claude-login-code')).toBe(true);
@@ -56,7 +57,7 @@ describe('policy', () => {
     // The route validates against STEP_UP_VERBS, so anything needing Face ID must be in that list —
     // otherwise the phone gets "invalid action" before the prompt even appears.
     for (const verb of ['pm2-restart', 'git-pull', 'git-checkout', 'rc-start', 'rc-stop', 'rc-link',
-                        'deploy', 'claude-login-start', 'claude-login-code', 'passkey-register'] as const) {
+                        'deploy', 'run-command', 'claude-login-start', 'claude-login-code', 'passkey-register'] as const) {
       expect(STEP_UP_VERBS).toContain(verb);
     }
   });

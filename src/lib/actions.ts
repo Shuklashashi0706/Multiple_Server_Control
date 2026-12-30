@@ -7,8 +7,7 @@ import { adapterFor } from './adapter';
 import { claudeBlocker } from './parse/claude';
 import { getTransport, TransportError } from './ssh';
 import { audit } from './audit';
-import { needsStepUp, verifyStepUp, type StepUpAction } from './stepup';
-import { devBypass } from './session';
+import { needsStepUp, type StepUpAction, type StepUpCheck } from './stepup';
 
 const ids = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 const pm2Name = z.string().regex(PM2_NAME_RE);
@@ -120,19 +119,18 @@ async function explainNoLink(server: Server, project: string, waitedSeconds: num
 }
 
 /**
- * Run one mutation on behalf of `email`. `stepUpToken` must be present and valid when the policy
- * requires it. Throws ActionError with an HTTP status for policy failures; transport/wrapper failures
+ * Run one mutation on behalf of `email`. `stepUp` is asked only when the policy requires Face ID. Throws ActionError with an HTTP status for policy failures; transport/wrapper failures
  * are returned as ok:false so the caller can show them.
  */
-export async function runAction(email: string, input: ActionInput, stepUpToken: string | null): Promise<ActionResult> {
+export async function runAction(email: string, input: ActionInput, stepUp: (action: StepUpAction) => StepUpCheck): Promise<ActionResult> {
   const server = getServer(input.server);
   if (!server) throw new ActionError(`unknown server "${input.server}"`, 400);
   const target = targetOf(input);
   const arg = 'arg' in input ? input.arg : undefined;
   const stepAction: StepUpAction = { verb: input.verb, server: input.server, target, arg };
 
-  if (needsStepUp(server.env, input.verb) && !devBypass()) {
-    const check = verifyStepUp(stepUpToken, email, stepAction);
+  if (needsStepUp(server.env, input.verb)) {
+    const check = stepUp(stepAction);
     if (!check.ok) {
       await audit({ email, verb: input.verb, server: input.server, project: target, arg, ok: false, detail: `step-up ${check.reason}` });
       throw new ActionError(`Face ID required (${check.reason})`, 403);

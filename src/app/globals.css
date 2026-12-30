@@ -214,6 +214,11 @@ h2 { font-size: 1.1rem; }
 .dirline { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 420px) { .project-row { grid-template-columns: 1fr auto; } .project-meta { grid-column: 1 / -1; } }
 
+/* Add or remove folders */
+.folder-list { list-style: none; margin: 10px 0; padding: 0; height: min(46vh, 420px); overflow: auto; overscroll-behavior: contain; }
+.folder { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.folder .project-main { display: grid; }
+
 /* Project page */
 .summary { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
 .summary-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
@@ -237,6 +242,8 @@ h2 { font-size: 1.1rem; }
 .narrow { max-width: 720px; }
 .stack { display: grid; gap: 14px; }
 .field { display: grid; gap: 4px; }
+.field textarea, .field select { width: 100%; font-size: 16px; padding: 10px 12px; min-height: var(--tap); border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); }
+.field textarea { resize: vertical; }
 .field input { min-height: var(--tap); font: inherit; font-size: 16px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); }
 .callout { background: var(--prod-soft); color: var(--prod); border-radius: var(--radius); padding: 12px 14px; }
 .cred-list { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }

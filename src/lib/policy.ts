@@ -13,8 +13,11 @@ export const STEP_UP_VERBS = [
   'rc-stop',
   'rc-link',
   'deploy',
+  'run-command',
   'claude-login-start',
   'claude-login-code',
+  'project-add',
+  'project-remove',
   'passkey-register',
 ] as const;
 
@@ -22,15 +25,16 @@ export type StepUpVerb = (typeof STEP_UP_VERBS)[number];
 export type Env = 'production' | 'staging' | 'development';
 
 /**
- * Which actions need Face ID. Reads never do; `git-fetch` is deliberately excluded because it only
+ * Which actions need Face ID (asked once per sign-in; enrolling another passkey always asks). Reads never do; `git-fetch` is deliberately excluded because it only
  * downloads refs. `git-pull` and `git-checkout` always need it: they change which code is on disk,
  * so the next restart runs it.
  */
 export function needsStepUp(env: Env | null, verb: StepUpVerb): boolean {
-  if (verb === 'rc-start' || verb === 'rc-stop' || verb === 'rc-link' || verb === 'deploy' || verb === 'passkey-register') return true;
+  if (verb === 'rc-start' || verb === 'rc-stop' || verb === 'rc-link' || verb === 'deploy' || verb === 'run-command' || verb === 'passkey-register') return true;
   if (verb === 'git-checkout' || verb === 'git-pull') return true;
   // Logging a server in to a Claude account is at least as sensitive as starting a session on it.
   if (verb === 'claude-login-start' || verb === 'claude-login-code') return true;
+  if (verb === 'project-add' || verb === 'project-remove') return true;
   if (verb === 'pm2-restart') return env === 'production';
   return false;
 }

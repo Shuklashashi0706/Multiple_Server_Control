@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { currentUser } from '@/lib/session';
 import { getServer, serverLabel } from '@/lib/inventory';
+import { CommandPanel } from '@/components/CommandPanel';
 import { ServerSections } from '@/components/ServerSections';
 
 export const dynamic = 'force-dynamic';
@@ -32,9 +33,13 @@ export default async function ServerPage({ params }: { params: Promise<{ id: str
 
       <ServerSections
         serverId={server.id}
+        serverName={serverLabel(server)}
         env={server.env}
         projectCount={server.projects.length}
       />
+      <div style={{ marginTop: 14 }}>
+        <CommandPanel serverId={server.id} env={server.env} projects={server.projects.map((p) => p.name)} />
+      </div>
 
       <footer className="foot muted small">
         <Link href="/audit">audit log</Link> · <Link href="/settings/passkey">passkeys</Link>
