@@ -2,3 +2,4 @@
 # "syntax error near unexpected token `$'{\r'`", which once broke the wrapper on every server at once.
 *.sh   text eol=lf
 *.mjs  text eol=lf
+*.py   text eol=lf

@@ -25,7 +25,12 @@
 #   claude-check <dir>              -> JSON: installed, logged in, trusted, and whether Remote
 #                                      Control is usable (with Claude's own message if it is not)
 #   rc-diagnose <dir>               -> the last lines the session actually printed
-#   claude-login-start              -> starts `claude auth login` in tmux, prints the authorize URL
+#   claude-auth                     -> `claude auth status` JSON, for the whole server
+#   file-list    <dir> <base64>     -> files under <dir>, for picking one to copy
+#   file-send    <dir> <base64>     -> one file or folder from <dir>, to stdout
+#   file-receive <dir> <base64>     -> one file or folder from stdin, into <dir>; checked before it appears
+#   share-wait | share-take|share-give|share-answer <id>  -> serve the `share` command (server/share.py)
+#   claude-login-start [email]      -> starts `claude auth login` in tmux, prints the authorize URL
 #   claude-login-code <code>        -> pastes the code into that session, prints auth status JSON
 #   claude-login-cancel             -> kills the pending login session
 #   rc-status   <dir>               -> "running" | "stopped"
@@ -71,6 +76,7 @@ AUDIT="$HOME/.dashboard-audit.log"
 RAW="${SSH_ORIGINAL_COMMAND:-}"
 SESSIONS_SCRIPT="/usr/local/bin/claude-sessions.mjs"
 LOGIN_TMUX="claude-login"
+SHARE_SCRIPT="/usr/local/bin/share"
 UUID_RE='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 PM2_RE='^[A-Za-z0-9_.-]{1,64}$'
 BRANCH_RE='^[A-Za-z0-9._/-]{1,128}$'
@@ -176,6 +182,20 @@ while True:
     if d == "/": print("no"); break
     d = os.path.dirname(d)' "$1"
 }
+
+# A fingerprint of the saved Claude login (never the login itself); changes when a new one is saved.
+login_mark() {
+  python3 -c '
+import hashlib, json, os
+try: o = json.load(open(os.path.expanduser("~/.claude/.credentials.json"))).get("claudeAiOauth") or {}
+except Exception: o = {}
+t = o.get("refreshToken") or o.get("accessToken") or ""
+print(hashlib.sha256(t.encode()).hexdigest() if t else "none")'
+}
+
+# How many error lines the login screen shows. Compared before and after, because it can already show
+# a harmless one ("failed to open a browser") before any code is typed.
+login_complaints() { tmux capture-pane -p -J -t "$LOGIN_TMUX" 2>/dev/null | grep -ciE 'invalid|error|failed|expired' || true; }
 
 # --- dispatch ---------------------------------------------------------------
 read -r -a a <<< "$RAW"
@@ -362,16 +382,60 @@ print(json.dumps({
     fi
     exit 0 ;;
 
+  file-list|file-send|file-receive)
+    # The path inside <dir> is base64, so names with spaces work; share.py keeps it inside <dir>.
+    (( n == 3 )) || deny; valid_dir "$arg1" || deny
+    [[ "$arg2" =~ ^[A-Za-z0-9+/]+={0,2}$ ]] && (( ${#arg2} <= 16000 )) || deny
+    [[ -f "$SHARE_SCRIPT" ]] || { echo "File sharing is not installed on this server yet." >&2; exit 1; }
+    [[ "$verb" == file-list ]] || ok
+    exec python3 "$SHARE_SCRIPT" --wrapper "$verb" "$arg1" "$arg2" ;;
+
+  share-wait)
+    # Not logged: the dashboard asks again every 50 seconds.
+    (( n == 1 )) || deny
+    [[ -f "$SHARE_SCRIPT" ]] || { echo "File sharing is not installed on this server yet." >&2; exit 1; }
+    exec python3 "$SHARE_SCRIPT" --wrapper share-wait ;;
+
+  share-take|share-give|share-answer)
+    # These act only on a request the `share` command left on this server, named by its id.
+    [[ "$arg1" =~ ^[0-9a-f]{16}$ ]] || deny
+    if [[ "$verb" == share-give ]]; then
+      (( n == 3 )) && [[ "$arg2" =~ ^[A-Za-z0-9+/]+={0,2}$ ]] && (( ${#arg2} <= 16000 )) || deny
+    else
+      (( n == 2 )) || deny
+    fi
+    ok
+    exec python3 "$SHARE_SCRIPT" --wrapper "${a[@]}" ;;
+
+  claude-auth)
+    (( n == 1 )) || deny
+    command -v claude >/dev/null 2>&1 || { echo '{"installed":false}'; exit 0; }
+    timeout 25 claude auth status 2>/dev/null || true   # exits 1 when signed out
+    exit 0 ;;
+
   claude-login-start)
     # Server-wide, not per project. Runs `claude auth login` on a real TTY in its own tmux session
     # and returns the authorize URL it prints. The code is pasted back with claude-login-code.
-    (( n == 1 )) || deny; ok
+    # Asking again returns the same URL, so the phone can come back to a login it already started.
+    (( n <= 2 )) || deny
+    login='claude auth login --claudeai'
+    if (( n == 2 )); then
+      [[ "$arg1" =~ ^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}$ ]] || deny
+      login+=" --email '$arg1'"
+    fi
+    ok
+    born="$(tmux display-message -p -t "$LOGIN_TMUX" '#{session_created}' 2>/dev/null || true)"
+    was="$(cat "$RC_LOG_DIR/login-as" 2>/dev/null || true)"
+    if [[ "$born" =~ ^[0-9]+$ ]] && { (( $(date +%s) - born > 1800 )) || [[ "$was" != "$login" ]]; }; then
+      tmux kill-session -t "$LOGIN_TMUX" 2>/dev/null || true   # an old link, or one for another account
+    fi
     if ! tmux has-session -t "$LOGIN_TMUX" 2>/dev/null; then
-      tmux new-session -d -x 200 -y 50 -s "$LOGIN_TMUX" -c "$HOME" 'claude auth login --claudeai'
+      printf '%s\n' "$login" > "$RC_LOG_DIR/login-as"
+      tmux new-session -d -x 200 -y 50 -s "$LOGIN_TMUX" -c "$HOME" "$login"
     fi
     for i in $(seq 1 20); do
       url="$(tmux capture-pane -p -J -t "$LOGIN_TMUX" -S -60 2>/dev/null | strip_ansi \
-            | grep -oE 'https://claude\.(ai|com)/[A-Za-z0-9./_-]*oauth/authorize\?[A-Za-z0-9./?=&_%~+:-]+' | tail -1 || true)"
+            | grep -oE 'https://claude\.(ai|com)/[A-Za-z0-9./_-]*oauth/authorize\?[A-Za-z0-9./?=&_%~+:@-]+' | tail -1 || true)"
       [[ -n "$url" ]] && break
       sleep 1
     done
@@ -385,15 +449,25 @@ print(json.dumps({
     [[ "$arg1" =~ ^[A-Za-z0-9._~#/+=-]{8,512}$ ]] || deny
     tmux has-session -t "$LOGIN_TMUX" 2>/dev/null || deny
     ok
+    # Success means a NEW login was saved. Asking `claude auth status` alone would answer "yes" at
+    # once when switching accounts, because the old login is still there, and cut the new one off.
+    before="$(login_mark)"; saved=no; complaints="$(login_complaints)"
     tmux send-keys -l -t "$LOGIN_TMUX" "$arg1"
     tmux send-keys -t "$LOGIN_TMUX" Enter
-    for i in $(seq 1 20); do
-      sleep 2
-      st="$(timeout 25 claude auth status 2>/dev/null)"
-      case "$st" in *'"loggedIn": true'*|*'"loggedIn":true'*) break ;; esac
+    for i in $(seq 1 45); do
+      sleep 1
+      if [[ "$(login_mark)" != "$before" ]]; then saved=yes; fi
+      tmux has-session -t "$LOGIN_TMUX" 2>/dev/null || break   # the login command has finished
+      # Saved but still open: give it a moment to finish by itself.
+      if [[ "$saved" == yes ]] && (( i > 20 )); then break; fi
+      (( $(login_complaints) > complaints )) && break
     done
+    [[ "$(login_mark)" == "$before" ]] || saved=yes
     tmux kill-session -t "$LOGIN_TMUX" 2>/dev/null || true
-    printf '%s\n' "${st:-{\"loggedIn\":false\}}"
+    st=''
+    if [[ "$saved" == yes ]]; then st="$(timeout 25 claude auth status 2>/dev/null || true)"; fi
+    if [[ -z "$st" ]]; then st='{"loggedIn":false}'; fi
+    printf '%s\n' "$st"
     exit 0 ;;
 
   claude-login-cancel)

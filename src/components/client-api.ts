@@ -2,8 +2,17 @@
 
 // Browser-side helpers: the CSRF header, the Face ID step-up flow, passkey registration, actions.
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
+import type { IfExists, Place } from '@/lib/files';
 import type { GroupChange } from '@/lib/groups';
 import { CSRF_HEADER, CSRF_VALUE, type StepUpVerb } from '@/lib/policy';
+
+export type FilesChange =
+  | { op: 'copy'; from: Place; to: Place }
+  | { op: 'share'; from: Place; once: boolean }
+  | { op: 'deliver'; item: string; to: Place; ifExists: IfExists }
+  | { op: 'delete'; items: string[] }
+  | { op: 'extend'; item: string }
+  | { op: 'dismiss'; job: string };
 
 export const HDR: Record<string, string> = { [CSRF_HEADER]: CSRF_VALUE };
 
@@ -161,6 +170,34 @@ export async function changeProject(server: string, what: { add: string } | { re
     body: JSON.stringify(adding ? { dir: arg } : { name: arg }),
   });
   if (!r.ok) throw new Error(await readError(r, 'Could not change the project list.'));
+}
+
+/** Change the shared files, or start a copy. The Face ID token is bound to this exact request. */
+export async function changeFiles(change: FilesChange): Promise<void> {
+  const body = JSON.stringify(change);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body));
+  const arg = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  const token = change.op === 'dismiss' ? undefined : await stepUp({ verb: 'files', arg });
+  const r = await fetch('/api/files', { method: 'POST', headers: { ...HDR, 'content-type': 'application/json', ...(token ? { 'x-step-up': token } : {}) }, body });
+  if (!r.ok) throw new Error(await readError(r, 'That did not work.'));
+}
+
+/** Send a file from this device to the shared files. XMLHttpRequest, because fetch cannot report progress. */
+export async function uploadFile(file: File, onProgress: (part: number) => void): Promise<void> {
+  const token = await stepUp({ verb: 'files', arg: 'upload' });
+  await new Promise<void>((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', `/api/files/upload?name=${encodeURIComponent(file.name)}`);
+    for (const [k, v] of Object.entries(HDR)) x.setRequestHeader(k, v);
+    if (token) x.setRequestHeader('x-step-up', token);
+    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    x.onerror = () => reject(new Error('The upload was interrupted.'));
+    x.onload = () => {
+      if (x.status < 300) return resolve();
+      try { reject(new Error((JSON.parse(x.responseText) as { error?: string }).error)); } catch { reject(new Error(`HTTP ${x.status}`)); }
+    };
+    x.send(file);
+  });
 }
 
 export async function stopCommand(jobId: string): Promise<void> {

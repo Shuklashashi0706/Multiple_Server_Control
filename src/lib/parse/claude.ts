@@ -26,6 +26,23 @@ export function parseClaudeCheck(stdout: string): ClaudeCheck {
   return claudeCheckSchema.parse(JSON.parse(t.slice(t.indexOf('{'))));
 }
 
+export interface ClaudeAuth {
+  installed: boolean;
+  loggedIn: boolean;
+  email: string | null;
+  loginExpiresAt: string | null;
+}
+
+/** Parse the `claude-auth` verb. Throws when the answer is not a clear yes or no. */
+export function parseClaudeAuth(stdout: string): ClaudeAuth {
+  const i = stdout.indexOf('{');
+  const j = (i === -1 ? {} : JSON.parse(stdout.slice(i))) as Record<string, unknown>;
+  if (j.installed === false) return { installed: false, loggedIn: false, email: null, loginExpiresAt: null };
+  if (typeof j.loggedIn !== 'boolean') throw new Error('Claude did not say whether it is signed in');
+  const str = (v: unknown) => (typeof v === 'string' ? v.slice(0, 200) : null);
+  return { installed: true, loggedIn: j.loggedIn, email: str(j.email), loginExpiresAt: str(j.loginExpiresAt) };
+}
+
 /** The sign-in link Claude prints. Its host has moved between claude.com and claude.ai. */
 export function isLoginUrl(url: string): boolean {
   return /^https:\/\/claude\.(ai|com)\/[A-Za-z0-9./_-]*oauth\/authorize\?\S+$/.test(url);
@@ -49,7 +66,7 @@ export function parseAuthStatus(stdout: string): { loggedIn: boolean; authMethod
 const WARN_DAYS = 7;
 
 /** A warning when the server's Claude sign-in has ended or ends within a week, else null. */
-export function loginExpiryWarning(c: ClaudeCheck, now: number = Date.now()): string | null {
+export function loginExpiryWarning(c: Pick<ClaudeCheck, 'loggedIn' | 'loginExpiresAt'>, now: number = Date.now()): string | null {
   if (!c.loggedIn || !c.loginExpiresAt) return null;
   const at = Date.parse(c.loginExpiresAt);
   if (Number.isNaN(at)) return null;

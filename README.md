@@ -3,7 +3,7 @@
 Phone-first dashboard for pm2, git and Claude Code Remote Control across servers, over SSH inside a Tailscale network.
 
 - Design: `PROJECT.md` · Manual setup: `SETUP.md` · Build history: `PHASES.md`
-- Server-side pieces: `server/deploy-wrapper.sh` (forced command, the only thing the dashboard key can run), `server/claude-sessions.mjs` (lists past sessions), `server/rc-prompt-answer.sh` (answers Claude's start-up prompts), `server/tailscale-acl.hujson`
+- Server-side pieces: `server/deploy-wrapper.sh` (forced command, the only thing the dashboard key can run), `server/claude-sessions.mjs` (lists past sessions), `server/rc-prompt-answer.sh` (answers Claude's start-up prompts), `server/share.py` (copies files, and the `share` command), `server/tailscale-acl.hujson`
 
 ## Run on a laptop with no servers and no Google credentials
 
@@ -24,6 +24,7 @@ AUTH_SECRET=dev-only-not-a-secret
 npm run dev            # http://localhost:3000
 npm test               # protocol + parser tests
 npm run typecheck
+python3 test/share_test.py   # server/share.py; needs Linux or WSL
 ```
 
 `SSH_FAKE=1` serves canned data under a striped DEV banner; a server with the id `srv-down` is always unreachable, so add one to `data/inventory.json` to see the error path. `AUTH_DEV_BYPASS=1` skips Google login. Both are refused in production builds.

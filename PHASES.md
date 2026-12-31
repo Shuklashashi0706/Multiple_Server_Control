@@ -61,6 +61,7 @@ Deferred by decision: creating and merging PRs, because GitHub mobile does it.
 - **2026-12-30:** Claude sessions show the same names as VS Code and can be renamed from the phone; only the five newest branches are listed.
 - **2026-12-30:** session groups from VS Code are shown on the project page; long names no longer make a page wider than the phone.
 - **2026-12-30:** session groups can be created, renamed, deleted and filled from the phone; VS Code gets the changes the next time it is closed.
+- **2026-12-31:** files and folders can be copied from a repo on one server to a repo on another, or shared for 7 days (*Files*, and the `share` command on servers). Claude sign-in opens in Brave, finishes with one *Paste and finish* tap, survives the app being closed, and no longer reports success early when switching accounts.
 
 ## Later, only if wanted
 

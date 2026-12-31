@@ -126,6 +126,16 @@ has by then. Both sides apply them with the same code, `tools/group-edits.mjs`. 
 the helper then stops and says so in `%LOCALAPPDATA%\server-control\groups.log`. After changing either file in `tools/`, copy both
 to that folder and restart the task.
 
+### Shared files
+
+Servers cannot reach each other and still cannot: every copy goes server → dashboard → server over the SSH connections the dashboard already has.
+
+- **Repo to repo** is the main use: *Copy a file to another repo* picks a file or folder (newest first), then a folder in another repo. The copy held on the dashboard is deleted once the other server has it. Originals are never moved or deleted.
+- **Shared files** are kept for 7 days in `SHARE_DIR` on srv-a: 5 GB per item, 50 GB in total, and never less than 20 GB of free disk.
+- **`share put|list|get|delete`** on a server does the same from a terminal or a Claude session. It leaves a request on that server; the dashboard keeps one `share-wait` channel open per server and answers it. From the command line a server deletes only what it shared.
+- A copy appears at the destination complete and checked (SHA-256), or not at all. An existing name is never overwritten without asking.
+- Left out on purpose: `.env` and key files, `.git`, `node_modules`, virtual environments, `.next`, and links.
+
 ### Navigation
 
 Three levels plus one cross-server list, each costing only what its screen shows:
@@ -178,7 +188,7 @@ Specific  claude --resume <session-id> --remote-control
 - Two prompts would otherwise block a start: the one-time "Enable Remote Control? (y/n)", and "Resume from summary" on large sessions. `server/rc-prompt-answer.sh` runs detached and answers both (`y`, and Enter for the recommended default).
 - Remote Control refuses untrusted directories; every project dir must be trusted once (`claude` in the dir, or `hasTrustDialogAccepted` in `~/.claude.json`).
 
-- A link opens only for the Claude account that created it. The project page shows which account the server uses, and **switch** logs it in to another one from the phone (`claude auth login` in tmux, code pasted back, Face ID required).
+- A link opens only for the Claude account that created it. The project page shows which account the server uses, and **switch** logs it in to another one from the phone (`claude auth login` in tmux, code pasted back, Face ID required). The home page lists servers that are signed out. On an iPhone the sign-in page opens in Brave itself, where the Claude account is already signed in, not in a view inside this app. A sign-in lasts about 30 days and using Claude does not extend it.
 - Signing in to a different account stops the sessions running on that server, so the login sheet warns first. The project page also warns when the sign-in has ended or ends within 7 days (Claude Code 2.1.318+).
 - A **New** session is started again after 30 seconds if Claude exits with 4 (gave up, e.g. about 10 minutes without network) or 69 (could not register), but only once it has run for a minute (exit codes need 2.1.325+). Resumed sessions are not restarted.
 - Start refuses an untrusted directory straight away. Newer versions would otherwise wait at a trust question nobody sees.
@@ -282,6 +292,12 @@ Design target: **no single failure is catastrophic.** If authentication were byp
 *Run a command* on the server and project pages runs pasted text with bash on that server, for steps Claude hands back to you. It streams output, can be stopped, and ends after 15 minutes. It cannot answer prompts, so interactive programs still need SSH; the forced command keeps `no-pty`.
 
 **This weakens the wrapper.** Where it is on, whoever controls the dashboard or its key can run anything as root on that server, and neither the directory nor the deploy limit holds. It is therefore off unless `/etc/server-control/allow-run` exists on the server; remove that file to turn it off. Commands are audited with obvious secrets masked, but output is not masked.
+
+### Copying files
+
+**This also widens what the dashboard key can do**, on every server where `/usr/local/bin/share` is installed, even with *Run a command* off: it can read, add and (after asking) replace files inside the project directories the wrapper allows. `server/share.py` resolves links and refuses anything that leads outside the project, git's own files, and files that look like keys or passwords. Replacing code in a repo changes what the next restart runs, so every change needs Face ID and is audited. Delete `/usr/local/bin/share` on a server to turn it off there.
+
+Anything in the shared files can be read by every connected server.
 
 ### Organisational check
 

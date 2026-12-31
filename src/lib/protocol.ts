@@ -7,6 +7,7 @@
 // server/deploy-wrapper.sh re-validates every one of these independently.
 
 import { getProject, type Project, type Server } from './inventory';
+import { LOGIN_CODE_RE } from './login-code';
 
 export type Verb =
   | 'pm2-list'
@@ -34,7 +35,15 @@ export type Verb =
   | 'deploy'
   | 'run-command'
   | 'list-folders'
-  | 'host-info';
+  | 'host-info'
+  | 'claude-auth'
+  | 'file-list'
+  | 'file-send'
+  | 'file-receive'
+  | 'share-wait'
+  | 'share-take'
+  | 'share-give'
+  | 'share-answer';
 
 export interface Command {
   readonly verb: Verb;
@@ -48,8 +57,11 @@ export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 export const PM2_NAME_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 export const DIR_RE = /^\/[A-Za-z0-9._\/-]+$/;
 export const BRANCH_RE = /^[A-Za-z0-9._\/-]{1,128}$/;
-/** OAuth code pasted back from the Claude login page. No spaces, nothing tmux could read as a key. */
-export const LOGIN_CODE_RE = /^[A-Za-z0-9._~#/+=-]{8,512}$/;
+export { LOGIN_CODE_RE };
+
+/** Passed to `claude auth login --email`; the wrapper checks the same shape. */
+export const LOGIN_EMAIL_RE = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}$/;
+const REQUEST_ID_RE = /^[0-9a-f]{16}$/;
 
 export const MAX_COMMAND_CHARS = 8000;
 export const MAX_SESSION_NAME = 100;
@@ -84,6 +96,30 @@ function pm2Name(name: string): string {
 
 function make(verb: Verb, parts: string[], mutating: boolean): Command {
   return Object.freeze({ verb, text: [verb, ...parts].join(' '), mutating });
+}
+
+/** A path below a project's folder, as typed on the phone. The server checks where it really leads. */
+function relPath(p: string): string {
+  if (p.length > 1000 || p.startsWith('/') || p.includes('\0') || p.split('/').includes('..')) throw new ProtocolError('invalid path');
+  return p;
+}
+
+const encode = (v: unknown) => Buffer.from(JSON.stringify(v), 'utf8').toString('base64');
+
+function requestId(id: string): string {
+  if (!REQUEST_ID_RE.test(id)) throw new ProtocolError('invalid request id');
+  return id;
+}
+
+/** What a server needs to know to accept one shared item. */
+export interface GiveMeta {
+  name: string;
+  kind: 'file' | 'folder';
+  bytes: number;
+  rawBytes: number;
+  sha256: string;
+  exec?: boolean;
+  ifExists?: 'ask' | 'both' | 'replace';
 }
 
 export const cmd = {
@@ -156,8 +192,9 @@ export const cmd = {
     return make('claude-check', [dirOf(server, project)], false);
   },
   /** Server-wide login, not per project. Returns the authorize URL to open on the phone. */
-  claudeLoginStart(_server: Server): Command {
-    return make('claude-login-start', [], true);
+  claudeLoginStart(_server: Server, email?: string): Command {
+    if (email !== undefined && !LOGIN_EMAIL_RE.test(email)) throw new ProtocolError('invalid email address');
+    return make('claude-login-start', email ? [email] : [], true);
   },
   claudeLoginCode(_server: Server, code: string): Command {
     if (!LOGIN_CODE_RE.test(code)) throw new ProtocolError('that does not look like a login code');
@@ -165,6 +202,34 @@ export const cmd = {
   },
   claudeLoginCancel(_server: Server): Command {
     return make('claude-login-cancel', [], true);
+  },
+
+  /** Is this server signed in to Claude, and as whom? Not tied to a project. */
+  claudeAuth(_server: Server): Command {
+    return make('claude-auth', [], false);
+  },
+
+  // --- file sharing: paths travel base64-encoded, so spaces and accents in names are fine ---
+  fileList(server: Server, project: string, path: string): Command {
+    return make('file-list', [dirOf(server, project), encode({ path: relPath(path) })], false);
+  },
+  fileSend(server: Server, project: string, path: string): Command {
+    return make('file-send', [dirOf(server, project), encode({ path: relPath(path) })], false);
+  },
+  fileReceive(server: Server, project: string, folder: string, meta: GiveMeta): Command {
+    return make('file-receive', [dirOf(server, project), encode({ ...meta, folder: relPath(folder) })], true);
+  },
+  shareWait(_server: Server): Command {
+    return make('share-wait', [], false);
+  },
+  shareTake(_server: Server, id: string): Command {
+    return make('share-take', [requestId(id)], false);
+  },
+  shareGive(_server: Server, id: string, meta: GiveMeta): Command {
+    return make('share-give', [requestId(id), encode(meta)], true);
+  },
+  shareAnswer(_server: Server, id: string): Command {
+    return make('share-answer', [requestId(id)], false);
   },
 
   rcDiagnose(server: Server, project: string): Command {

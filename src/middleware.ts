@@ -19,6 +19,8 @@ export default auth((req) => {
   return NextResponse.redirect(login);
 });
 
+// api/files/upload checks the session itself: Next copies a request body that passes through here and cuts
+// it off at 10 MB, which would damage larger uploads.
 export const config = {
-  matcher: ['/((?!api/auth|login|_next/static|_next/image|manifest\\.webmanifest|sw\\.js|icons/|favicon\\.ico).*)'],
+  matcher: ['/((?!api/auth|api/files/upload|login|_next/static|_next/image|manifest\\.webmanifest|sw\\.js|icons/|favicon\\.ico).*)'],
 };
