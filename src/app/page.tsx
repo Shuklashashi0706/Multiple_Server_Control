@@ -2,10 +2,11 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { currentUser } from '@/lib/session';
 import { serverRows } from '@/lib/status';
+import { ClaudeLogins } from '@/components/ClaudeLogin';
 
 export const dynamic = 'force-dynamic';
 
-/** Home: one row per server, name and public IP. Registry only — no SSH, so it is instant. */
+/** Home: one row per server, name and public IP. Registry only, so it is instant; sign-ins load after. */
 export default async function Home() {
   const user = await currentUser();
   if (!user) redirect('/login');
@@ -36,6 +37,9 @@ export default async function Home() {
         </ul>
       )}
 
+      <ClaudeLogins />
+
+      <Link href="/files" className="btn btn-block claude-link">Files · copy between servers</Link>
       <Link href="/claude" className="btn btn-block claude-link">Claude sessions running…</Link>
 
       <footer className="foot muted small">

@@ -19,6 +19,7 @@ export const STEP_UP_VERBS = [
   'claude-login-code',
   'project-add',
   'project-remove',
+  'files',
   'passkey-register',
 ] as const;
 
@@ -36,6 +37,8 @@ export function needsStepUp(env: Env | null, verb: StepUpVerb): boolean {
   if (verb === 'git-checkout' || verb === 'git-pull') return true;
   // Logging a server in to a Claude account is at least as sensitive as starting a session on it.
   if (verb === 'claude-login-start' || verb === 'claude-login-code') return true;
+  // Copying files reads from one server and writes to another; `arg` is the hash of the whole request.
+  if (verb === 'files') return true;
   if (verb === 'project-add' || verb === 'project-remove') return true;
   if (verb === 'pm2-restart') return env === 'production';
   return false;

@@ -3,7 +3,8 @@
 
 import type { Server } from '../inventory';
 import type { Command } from '../protocol';
-import { TransportError, type ExecOptions, type ExecResult, type Transport } from './transport';
+import { createHash } from 'node:crypto';
+import { TransportError, type ExecOptions, type ExecResult, type StreamOptions, type Transport } from './transport';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -88,6 +89,9 @@ function branches(): string {
 }
 
 const renamed = new Map<string, string>();
+/** Files "copied" in demo mode: "<server>:<path>" -> size. */
+const fakeFiles = new Map<string, number>();
+let fakeLoggedIn = false;
 
 function sessions(dir: string): string {
   const now = Date.now();
@@ -223,9 +227,24 @@ export class FakeTransport implements Transport {
         renamed.set(arg1 + arg2, title);
         return ok(`${title}\n`);
       }
+      case 'claude-auth':
+        return ok(JSON.stringify(server.id === 'srv-b' && !fakeLoggedIn ? { loggedIn: false } : { loggedIn: true, email: 'you@example.com', loginExpiresAt: new Date(Date.now() + 20 * 86400_000).toISOString() }));
+      case 'file-list': {
+        const { path } = JSON.parse(Buffer.from(arg2, 'base64').toString('utf8')) as { path: string };
+        const at = Math.floor(Date.now() / 1000);
+        const made = [...fakeFiles].filter(([k]) => k.startsWith(`${server.id}:${arg1}/${path ? `${path}/` : ''}`)).map(([k, v]) => ({ name: k.split('/').pop()!, dir: false, bytes: v, at }));
+        return ok(JSON.stringify(path
+          ? { entries: [{ name: 'feed-api-guide-with-a-really-long-file-name-2026-12-31.md', dir: false, bytes: 18_400, at }, ...made], more: 0, recent: [] }
+          : {
+              entries: [{ name: 'docs', dir: true, bytes: null, at }, { name: 'src', dir: true, bytes: null, at }, { name: 'README.md', dir: false, bytes: 4100, at: at - 86400 }, ...made],
+              more: 0,
+              recent: [{ name: 'docs/feed-api-guide-with-a-really-long-file-name-2026-12-31.md', dir: false, bytes: 18_400, at }, { name: 'README.md', dir: false, bytes: 4100, at: at - 86400 }],
+            }));
+      }
       case 'claude-login-start':
         return ok('https://claude.com/cai/oauth/authorize?code=true&client_id=fake&state=fake\n');
       case 'claude-login-code':
+        fakeLoggedIn = arg1.length >= 20;
         return ok(JSON.stringify({ loggedIn: arg1.length >= 20, authMethod: arg1.length >= 20 ? 'claudeai' : 'none' }));
       case 'claude-login-cancel': return ok('cancelled\n');
       case 'rc-diagnose':
@@ -248,6 +267,30 @@ export class FakeTransport implements Transport {
       case 'deploy': return fakeDeploy(arg1, arg2, opts);
       default: return { stdout: '', stderr: 'denied\n', code: 1 };
     }
+  }
+  async stream(server: Server, command: Command, { input, output }: StreamOptions = {}): Promise<ExecResult> {
+    const [verb, arg1 = '', arg2 = ''] = command.text.split(' ');
+    await sleep(400);
+    if (server.id === 'srv-down') throw new TransportError(`connect to ${server.host} failed: ETIMEDOUT`, server.id);
+    const arg = arg2 ? (JSON.parse(Buffer.from(arg2, 'base64').toString('utf8')) as { path?: string; name?: string; folder?: string; bytes?: number; ifExists?: string }) : {};
+    if (verb === 'file-send' && output) {
+      const name = (arg.path || arg1).split('/').pop()!;
+      const body = Buffer.from(`# ${name}\n${'demo content\n'.repeat(1400)}`);
+      await new Promise<void>((done) => output.end(body, () => done()));
+      const kind = name.includes('.') ? 'file' : 'folder';
+      const report = { kind, name, rawBytes: body.length, bytes: body.length, files: kind === 'file' ? 1 : 12, skipped: kind === 'file' ? [] : ['.env'], sha256: createHash('sha256').update(body).digest('hex'), entries: kind === 'folder' ? ['a.md', 'sub/', 'sub/b.md'] : undefined };
+      return { stdout: '', stderr: `\nSHARE ${JSON.stringify(report)}\n`, code: 0 };
+    }
+    if (verb === 'file-receive' && input) {
+      for await (const _ of input) { /* read it all, like a server would */ }
+      const at = (n: string) => `${server.id}:${arg1}/${arg.folder ? `${arg.folder}/` : ''}${n}`;
+      let name = arg.name!;
+      if (fakeFiles.has(at(name)) && arg.ifExists === 'both') name = name.replace(/(\.[^.]*)?$/, '-2$1');
+      else if (fakeFiles.has(at(name)) && arg.ifExists !== 'replace') return { stdout: '', stderr: `there is already something called ${name} here\n`, code: 17 };
+      fakeFiles.set(at(name), arg.bytes ?? 0);
+      return { stdout: JSON.stringify({ name, path: at(name).slice(server.id.length + 1) }), stderr: '', code: 0 };
+    }
+    return { stdout: '', stderr: 'denied\n', code: 1 };
   }
   async close(): Promise<void> {}
 }

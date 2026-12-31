@@ -14,7 +14,7 @@ import { parseBranches, type Branch } from './parse/branches';
 import { parseFolders, type Folder } from './parse/folders';
 import { parseClaudeSessions, type ClaudeSession } from './parse/sessions';
 import { parseHostInfo, type HostInfo } from './parse/hostinfo';
-import { parseAuthStatus, parseClaudeCheck, type ClaudeCheck } from './parse/claude';
+import { parseAuthStatus, parseClaudeAuth, parseClaudeCheck, type ClaudeAuth, type ClaudeCheck } from './parse/claude';
 
 export type RcState = 'running' | 'stopped' | 'unknown';
 
@@ -38,7 +38,8 @@ export interface ServerAdapter {
   gitFetch(project: string): Promise<string>;
   claudeSessions(project: string): Promise<ClaudeSession[]>;
   claudeCheck(project: string): Promise<ClaudeCheck>;
-  claudeLoginStart(): Promise<string>;
+  claudeAuth(): Promise<ClaudeAuth>;
+  claudeLoginStart(email?: string): Promise<string>;
   claudeLoginCode(code: string): Promise<{ loggedIn: boolean; authMethod: string | null }>;
   claudeLoginCancel(): Promise<void>;
   rcDiagnose(project: string): Promise<string>;
@@ -98,9 +99,12 @@ export class SshAdapter implements ServerAdapter {
   claudeCheck(project: string) {
     return this.run(cmd.claudeCheck(this.server, project), parseClaudeCheck, 40_000);
   }
+  claudeAuth() {
+    return this.run(cmd.claudeAuth(this.server), parseClaudeAuth, 40_000);
+  }
   /** Starts the login on the server and returns the URL to open on the phone. */
-  claudeLoginStart() {
-    return this.run(cmd.claudeLoginStart(this.server), (s) => s.trim(), 60_000);
+  claudeLoginStart(email?: string) {
+    return this.run(cmd.claudeLoginStart(this.server, email), (s) => s.trim(), 60_000);
   }
   /** Pastes the code back and reports whether the server is now logged in. */
   claudeLoginCode(code: string) {

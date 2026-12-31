@@ -138,7 +138,7 @@ mkdir -p /tmp/live-registry
 scp root@srvr-a-65-109-28-34:/root/server-control/data/inventory.json /tmp/live-registry/
 DATA_DIR=/tmp/live-registry npm run wrappers        # -> server/hosts/<server-id>.deploy-wrapper.sh
 git diff server/hosts                               # check the allowlist changes are the ones you meant
-scp server/hosts/srv-b.deploy-wrapper.sh server/claude-sessions.mjs server/rc-prompt-answer.sh \
+scp server/hosts/srv-b.deploy-wrapper.sh server/claude-sessions.mjs server/rc-prompt-answer.sh server/share.py \
   <user>@srvr-b-85-10-205-94.<tailnet>.ts.net:/tmp/
 
 # on the server
@@ -146,10 +146,11 @@ bash -n /tmp/srv-b.deploy-wrapper.sh                # must print nothing (catche
 sudo install -m 755 /tmp/srv-b.deploy-wrapper.sh /usr/local/bin/deploy-wrapper
 sudo install -m 644 /tmp/claude-sessions.mjs /usr/local/bin/claude-sessions.mjs
 sudo install -m 755 /tmp/rc-prompt-answer.sh /usr/local/bin/rc-prompt-answer
+sudo install -m 755 /tmp/share.py /usr/local/bin/share           # file sharing; leave out to keep it off
 node /usr/local/bin/claude-sessions.mjs /root/dashboards/pulse_dashboard   # JSON list of that project's sessions
 ```
 
-Verbs the wrapper accepts: `host-info`, `pm2-list`, `pm2-restart <process>`, `pm2-logs <process>`, `pm2-tail <process>`, `git-status <dir>`, `git-log <dir>`, `git-branches <dir>`, `git-fetch <dir>`, `git-pull <dir>`, `git-checkout <dir> <branch>`, `claude-sessions <dir>`, `claude-check <dir>`, `claude-login-start`, `claude-login-code <code>`, `claude-login-cancel`, `rc-status|rc-link|rc-stop|rc-diagnose <dir>`, `rc-start <dir> [new|latest|<session-id>]`, `run-command <base64> <dir|->`, `deploy-branches <dir>`, `deploy <dir> <branch>`.
+Verbs the wrapper accepts: `host-info`, `pm2-list`, `pm2-restart <process>`, `pm2-logs <process>`, `pm2-tail <process>`, `git-status <dir>`, `git-log <dir>`, `git-branches <dir>`, `git-fetch <dir>`, `git-pull <dir>`, `git-checkout <dir> <branch>`, `claude-sessions <dir>`, `claude-check <dir>`, `claude-auth`, `file-list|file-send|file-receive <dir> <base64>`, `share-wait`, `share-take|share-give|share-answer <id>`, `claude-login-start [email]`, `claude-login-code <code>`, `claude-login-cancel`, `rc-status|rc-link|rc-stop|rc-diagnose <dir>`, `rc-start <dir> [new|latest|<session-id>]`, `run-command <base64> <dir|->`, `deploy-branches <dir>`, `deploy <dir> <branch>`.
 
 `run-command` is refused until you opt the server in, which gives the dashboard full access to it (see `PROJECT.md` section 3): `mkdir -p /etc/server-control && touch /etc/server-control/allow-run`.
 

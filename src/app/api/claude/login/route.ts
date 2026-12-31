@@ -6,12 +6,13 @@ import { adapterFor } from '@/lib/adapter';
 import { isLoginUrl } from '@/lib/parse/claude';
 import { LOGIN_CODE_RE, ProtocolError } from '@/lib/protocol';
 import { audit } from '@/lib/audit';
+import { forgetLogins, usualAccount } from '@/lib/logins';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const bodySchema = z.discriminatedUnion('step', [
-  z.object({ step: z.literal('start'), server: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/) }),
+  z.object({ step: z.literal('start'), server: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/), other: z.boolean().default(false) }),
   z.object({ step: z.literal('code'), server: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/), code: z.string().regex(LOGIN_CODE_RE) }),
   z.object({ step: z.literal('cancel'), server: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/) }),
 ]);
@@ -49,15 +50,18 @@ export async function POST(req: Request) {
   const a = adapterFor(server);
   try {
     if (input.step === 'start') {
-      const url = await a.claudeLoginStart();
+      // Fill in the account this server normally uses, unless the user asked for a different one.
+      const account = input.other ? undefined : await usualAccount(input.server);
+      const url = await a.claudeLoginStart(account);
       const ok = isLoginUrl(url);
       // The URL is a one-time authorize link, not a credential: recorded as an event, not a value.
       await audit({ email: g.user.email, verb: 'claude-login-start', server: input.server, ok, detail: ok ? 'authorize url issued' : 'no url printed' });
       if (!ok) return jsonError(502, 'The server did not print a login URL. Is Claude Code installed there?');
-      return NextResponse.json({ url }, { headers: { 'Cache-Control': 'no-store' } });
+      return NextResponse.json({ url, account }, { headers: { 'Cache-Control': 'no-store' } });
     }
     if (input.step === 'code') {
       const status = await a.claudeLoginCode(input.code);
+      forgetLogins();
       await audit({ email: g.user.email, verb: 'claude-login-code', server: input.server, ok: status.loggedIn, detail: status.loggedIn ? `logged in (${status.authMethod ?? 'unknown'})` : 'code rejected' });
       return NextResponse.json(status, { headers: { 'Cache-Control': 'no-store' } });
     }

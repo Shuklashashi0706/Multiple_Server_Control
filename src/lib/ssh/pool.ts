@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { Server } from '../inventory';
 import type { Command } from '../protocol';
-import { TransportError, type ExecOptions, type ExecResult, type Transport } from './transport';
+import { TransportError, type ExecOptions, type ExecResult, type StreamOptions, type Transport } from './transport';
 import { Limiter } from './limiter';
 
 interface Conn {
@@ -16,6 +16,8 @@ const CONNECT_TIMEOUT_MS = 10_000;
 const BACKOFF_MS = 5_000;
 /** sshd's MaxSessions defaults to 10 channels per connection; stay well under it. */
 const MAX_CHANNELS_PER_SERVER = 6;
+/** Extra channels for file copies, one of which waits for `share` requests. 6 + 3 stays under 10. */
+const MAX_STREAMS_PER_SERVER = 3;
 
 /** Fingerprint in OpenSSH form (SHA256:base64, no padding) of a raw public key blob. */
 export function fingerprintOf(hostKey: Buffer): string {
@@ -38,11 +40,12 @@ export class SshPool implements Transport {
 
   constructor(private readonly keyPath: string) {}
 
-  private limiter(serverId: string): Limiter {
-    let l = this.limiters.get(serverId);
+  private limiter(serverId: string, kind: 'exec' | 'stream' = 'exec'): Limiter {
+    const key = `${kind} ${serverId}`;
+    let l = this.limiters.get(key);
     if (!l) {
-      l = new Limiter(MAX_CHANNELS_PER_SERVER);
-      this.limiters.set(serverId, l);
+      l = new Limiter(kind === 'exec' ? MAX_CHANNELS_PER_SERVER : MAX_STREAMS_PER_SERVER);
+      this.limiters.set(key, l);
     }
     return l;
   }
@@ -145,6 +148,47 @@ export class SshPool implements Transport {
         stream.on('close', (code: number | null) => {
           clearTimeout(timer);
           resolve({ stdout, stderr, code: typeof code === 'number' ? code : null });
+        });
+      });
+    });
+  }
+
+  async stream(server: Server, command: Command, opts: StreamOptions = {}): Promise<ExecResult> {
+    return this.limiter(server.id, 'stream').run(() => this.streamNow(server, command, opts));
+  }
+
+  private async streamNow(server: Server, command: Command, { input, output, timeoutMs = 3_600_000 }: StreamOptions): Promise<ExecResult> {
+    const conn = await this.connect(server);
+    return new Promise<ExecResult>((resolve, reject) => {
+      conn.client.exec(command.text, (err, channel) => {
+        if (err) {
+          this.conns.delete(server.id);
+          reject(new TransportError(`exec ${command.verb} failed: ${err.message}`, server.id, { cause: err }));
+          return;
+        }
+        let stdout = '';
+        let stderr = '';
+        let failure: Error | null = null;
+        const fail = (e: Error) => { failure ??= e; channel.close(); };
+        const timer = setTimeout(() => fail(new Error('took too long')), timeoutMs);
+        // The far side may stop reading early (name taken, disk full); its exit code says why.
+        channel.on('error', () => {});
+        channel.stderr.on('data', (d: Buffer) => { if (stderr.length < 1_000_000) stderr += d.toString('utf8'); });
+        const written = output
+          ? new Promise<void>((done) => { output.once('finish', done); output.once('error', (e) => { fail(e); done(); }); output.once('close', done); })
+          : Promise.resolve();
+        if (output) channel.pipe(output);
+        else channel.on('data', (d: Buffer) => { if (stdout.length < 1_000_000) stdout += d.toString('utf8'); });
+        if (input) { input.once('error', fail); input.pipe(channel); }
+        channel.on('close', (code: number | null) => {
+          clearTimeout(timer);
+          input?.unpipe(channel);
+          input?.destroy();
+          if (output && !output.writableEnded) output.end();
+          void written.then(() => {
+            if (failure) reject(new TransportError(`${command.verb}: ${failure.message}`, server.id, { cause: failure }));
+            else resolve({ stdout, stderr, code: typeof code === 'number' ? code : null });
+          });
         });
       });
     });

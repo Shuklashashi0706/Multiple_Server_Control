@@ -6,7 +6,8 @@ import { useRouter } from 'next/navigation';
 import type { ProjectDetail } from '@/lib/status';
 import type { Env } from '@/lib/policy';
 import { bytes, relativeTime, uptime } from './format';
-import { BranchSheet, ClaudeLoginSheet, DeployPanel, DeploySheet, LogsPanel, ProcessSheet, RenameSheet, type DeployPick } from './Sheets';
+import { BranchSheet, DeployPanel, DeploySheet, LogsPanel, ProcessSheet, RenameSheet, type DeployPick } from './Sheets';
+import { ClaudeLoginSheet, useUnfinishedLogin } from './ClaudeLogin';
 import { CommandPanel } from './CommandPanel';
 import { GroupSheet, type GroupTask } from './GroupSheet';
 import { ActionSheets, buildAction, restartDetail, useActionRunner } from './useActionRunner';
@@ -26,6 +27,7 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
   const [pick, setPick] = useState<DeployPick | null>(null);
   const [panel, setPanel] = useState<{ jobId: string; branch: string } | null>(null);
   const [login, setLogin] = useState(false);
+  useUnfinishedLogin((s) => { if (s === serverId) setLogin(true); });
   const [groupTask, setGroupTask] = useState<GroupTask | null>(null);
   const [rename, setRename] = useState<ProjectDetail['sessions'][number] | null>(null);
 
@@ -245,6 +247,7 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
         </section>
       )}
 
+      <Link href={`/files?server=${serverId}&project=${project}`} className="btn btn-block btn-link">Copy a file to another repo</Link>
       <CommandPanel serverId={serverId} env={env} project={project} />
 
       {d.commits.length > 0 && (
@@ -399,7 +402,6 @@ export function ProjectView({ serverId, project, env }: { serverId: string; proj
           server={serverId}
           onClose={() => { setLogin(false); void load(); }}
           onDone={() => void load()}
-          stepUp={(verb) => stepUp({ verb, server: serverId })}
         />
       )}
       {logs && <LogsPanel server={serverId} process={logs.process} onClose={() => setLogs(null)} />}
